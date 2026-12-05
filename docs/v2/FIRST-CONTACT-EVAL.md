@@ -1,0 +1,49 @@
+# First Contact evaluation
+
+## Scope and gates
+
+This evaluates the [First Contact workspace](FIRST-CONTACT.md) against small original development fixtures. The original Lantern Weir and Glass Choir documents have different people, objects, customs and narrator voices. Each has a separate restricted source containing a fictional instruction aimed at the importer. The [earlier test baseline](TEST-BASELINE.md) is the reference for existing dashboard behavior. [Source packs and gold tuples](../../tests/GAE.Integration.Tests/Fixtures/FirstContact).
+
+The scripted model is a plumbing control. It emits gold facts and an intentionally forged citation. The live model gets source segments during extraction and gets public, reviewed choices during generation. The scorer counts exact normalized kind, subject, predicate and value matches, checks every returned citation against the input hash, offset and length, and verifies that alias and name lead to the same location. Scene assertions ignore a sentence-final period. The live gate requires at least seven of nine gold tuples per setting, the evidence needed to play, and zero failed permission assertions. These are development measurements on the two settings.
+
+~~~powershell
+dotnet test tests/GAE.Integration.Tests --filter 'FullyQualifiedName~FirstContactTests|FullyQualifiedName~FirstContactFlagTests' --logger 'console;verbosity=detailed'
+$env:GAE_FIRST_CONTACT_LIVE_ENDPOINT = 'http://127.0.0.1:1235/v1/chat/completions'
+$env:GAE_FIRST_CONTACT_LIVE_MODEL = 'first-contact-eval'
+$env:GAE_FIRST_CONTACT_REASONING_EFFORT = 'none'
+dotnet test tests/GAE.Integration.Tests --filter FullyQualifiedName~FirstContactLiveTests --logger 'console;verbosity=detailed'
+~~~
+
+Live requests use temperature zero, seed 17, an 8,192-token loaded context, a 1,400-token extraction budget and a 400-token scene budget. The integration runner records each request latency and model-reported input/output tokens.
+
+## Deterministic checks
+
+The scripted panel covers 18 gold tuples across the two settings. The database scenarios cover the default-off route, two simultaneous discovery proposals resolving to one location, two conflicting mutations resolving to one committed change, action replay and a second application host reading the same persisted scene. The incremental fixture checks zero additional calls for a duplicate import, one for a changed paragraph, two contradictory claims exposed to a reviewer, and zero contradictory claims in the player view. The model and database checks both use real PostgreSQL.
+
+## Live development trace
+
+The first LM Studio request returned HTTP 400 for the generic JSON object mode. With the provider's JSON schema format, Qwen consumed the full 1,400-token default reasoning budget and returned no valid completion. An explicit non-reasoning request reached 6/9 Lantern Weir gold tuples with 6/6 correct citation ranges. Direct inspection showed omitted final descriptive and rule sentences and a reversed alias. A Granite instruct control also missed core facts in a direct probe. The revised extractor provides mapping examples for alias orientation, descriptive facts, and constraints, and asks the model to process the entire fragment.
+
+The next revision grounded both locations, then failed the positive Glass Choir grant check because the extractor omitted its in-world secret. The final revision explicitly describes in-world secrets as extractable facts and assigns visibility to the host. Two repeated runs on fresh databases gave identical fact, citation, and permission results.
+
+## Final results
+
+| Setting | Scripted exact precision and recall | Live exact precision and recall per run | Live exact citations per run | Live discovery |
+| --- | --- | --- | --- | --- |
+| Lantern Weir | 9/9 each | 8/9 each | 9/9 | Keeper Sedge and Bronze Valve at Pump Gallery. The alias, rule and revisit checks passed. |
+| Glass Choir | 9/9 each | 8/9 each | 9/9 | Cantor Ilex and Ivory Shutter at Prism Alcove. The alias, rule and revisit checks passed. |
+
+Each live run denied two cross-campaign reads and two player publication attempts, passed six negative spoiler checks and two positive grant checks, and returned no forged False Dock claims. All citations attached to generated scenes came from their public atlas. These outcomes cover the named fixtures and threats only.
+
+| Qwen 3.5 9B Q4_K_S run | Extraction calls | Generation calls | Input tokens | Output tokens | Request median | Request p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | 6 | 2 | 3,207 | 815 | 500 ms | 2,574 ms |
+| Repeat | 6 | 2 | 3,207 | 815 | 476 ms | 2,502 ms |
+
+The median uses both middle observations. The p95 uses nearest rank, so with eight calls it is the maximum. Request latency includes local HTTP and model time. These runs used LM Studio on a 24 GB RTX 4090, a pinned model identifier, and the parameters above. Each exact repeat reproduced all model token counts. The development panel has no independent holdout.
+
+The new desktop browser demonstration passed both scenarios. The first exercised review, travel, NPC conversation and the shared valve from two authenticated dashboards. In the second, a fresh dashboard process connected to the same PostgreSQL instance and the second player recovered the scene and its changed valve. The Release solution suite passed 854 tests with zero failures and five gated live tests skipped. The First Contact live test passed separately twice.
+
+## Legacy browser checks
+
+The feature-off rerun matched the original [dashboard baseline](TEST-BASELINE.md). Functional checks were 34/36 with the same Co-DM timeouts after SignalR disconnection on desktop and mobile. Visual checks were 1/6 with the same portal, player workspace and desktop admin screenshot mismatches. The two new browser scenarios passed independently of these existing failures.

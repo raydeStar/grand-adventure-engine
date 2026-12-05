@@ -1,6 +1,7 @@
 using Discord.WebSocket;
 using GAE.Core.Interfaces;
 using GAE.Dashboard.Api.Hubs;
+using GAE.Dashboard.Api.Controllers;
 using GAE.Dashboard.Api.Security;
 using GAE.Dashboard.Api.Services;
 using GAE.Discord;
@@ -12,6 +13,7 @@ using GAE.Engine.Data;
 using GAE.Engine.Registry;
 using GAE.Engine.State;
 using GAE.Engine.Worlds;
+using GAE.Engine.WorldForge;
 using GAE.Narrator;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
@@ -227,6 +229,10 @@ if (!string.IsNullOrEmpty(discordToken) && discordToken != "YOUR_DISCORD_BOT_TOK
 // SignalR + Controllers
 builder.Services.AddSignalR();
 builder.Services.AddControllers();
+builder.Services.AddScoped<FirstContactGate>();
+builder.Services.AddScoped<FirstContactStore>();
+builder.Services.AddHttpClient<IFirstContactModel, FirstContactModel>(client => client.Timeout = TimeSpan.FromSeconds(60))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<IWorldContext, WorldContext>();
 builder.Services.AddSingleton<IGameEventBroadcaster, SignalRGameEventBroadcaster>();
 builder.Services.Configure<DashboardAuthOptions>(builder.Configuration.GetSection(DashboardAuthOptions.SectionName));

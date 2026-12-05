@@ -1,0 +1,32 @@
+[
+  {
+    "id": "lantern-weir", "name": "The Lantern Weir", "voice": "Salt-weathered and reserved",
+    "place": "Pump Gallery", "alias": "Lantern Landing", "npc": "Keeper Sedge", "object": "Bronze Valve",
+    "rule": "speak softly after the bell", "secret": "driftglass", "notes": "lantern-notes.txt",
+    "entries": [
+      ["entity", "Pump Gallery", "type", "location", "Pump Gallery is a location."],
+      ["alias", "Pump Gallery", "alias", "Lantern Landing", "The alias of Pump Gallery is Lantern Landing."],
+      ["entity", "Keeper Sedge", "type", "NPC", "Keeper Sedge is an NPC."],
+      ["relationship", "Keeper Sedge", "at", "Pump Gallery", "Keeper Sedge is at Pump Gallery."],
+      ["entity", "Bronze Valve", "type", "object", "Bronze Valve is an object."],
+      ["relationship", "Bronze Valve", "at", "Pump Gallery", "Bronze Valve is at Pump Gallery."],
+      ["fact", "Pump Gallery", "sound", "a slow bell", "The sound of Pump Gallery is a slow bell."],
+      ["constraint", "Pump Gallery", "rule", "speak softly after the bell", "The rule of Pump Gallery is speak softly after the bell."]
+    ]
+  },
+  {
+    "id": "glass-choir", "name": "The Glass Choir", "voice": "Ceremonial, musical and bright",
+    "place": "Prism Alcove", "alias": "Chord Niche", "npc": "Cantor Ilex", "object": "Ivory Shutter",
+    "rule": "sing before crossing the threshold", "secret": "silverhush", "notes": "choir-notes.txt",
+    "entries": [
+      ["entity", "Prism Alcove", "type", "location", "Prism Alcove is a location."],
+      ["alias", "Prism Alcove", "alias", "Chord Niche", "The alias of Prism Alcove is Chord Niche."],
+      ["entity", "Cantor Ilex", "type", "NPC", "Cantor Ilex is an NPC."],
+      ["relationship", "Cantor Ilex", "at", "Prism Alcove", "Cantor Ilex is at Prism Alcove."],
+      ["entity", "Ivory Shutter", "type", "object", "Ivory Shutter is an object."],
+      ["relationship", "Ivory Shutter", "at", "Prism Alcove", "Ivory Shutter is at Prism Alcove."],
+      ["fact", "Prism Alcove", "sound", "a rising hum", "The sound of Prism Alcove is a rising hum."],
+      ["constraint", "Prism Alcove", "rule", "sing before crossing the threshold", "The rule of Prism Alcove is sing before crossing the threshold."]
+    ]
+  }
+]

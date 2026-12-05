@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>First Contact | Grand Adventure Engine</title>
+  <link rel="stylesheet" href="css/first-contact.css?v=1">
+  <script src="js/first-contact.js?v=1" defer></script>
+</head>
+<body>
+  <header>
+    <a href="/">Grand Adventure Engine</a>
+    <h1>First Contact</h1>
+    <p id="status" role="status">Opening the campaign archive…</p>
+  </header>
+  <main id="board" hidden>
+    <label>Campaign <select id="campaign"></select></label>
+    <section id="play" hidden>
+      <h2>Explore</h2>
+      <form id="explore">
+        <label>Place or alias <input name="destination" required maxlength="100" list="places"></label>
+        <datalist id="places"></datalist>
+        <button>Travel</button>
+        <button type="button" id="look">Look</button>
+      </form>
+      <article id="location"></article>
+      <ul id="dialogue"></ul>
+    </section>
+    <section id="knowledge" hidden>
+      <h2>Encyclopedia</h2>
+      <form id="search">
+        <label>Find a person, place or fact <input name="query" type="search" maxlength="256"></label>
+        <button>Search</button>
+      </form>
+      <ul id="entries"></ul>
+    </section>
+    <details id="gm" hidden>
+      <summary>Manage campaign</summary>
+      <form id="create">
+        <h2>New campaign</h2>
+        <label>ID <input name="id" required maxlength="64"></label>
+        <label>Name <input name="name" required maxlength="80"></label>
+        <label>Narrator voice <input name="voice" required maxlength="120"></label>
+        <button>Create</button>
+      </form>
+      <div id="manage" hidden>
+        <form id="member">
+          <h2>Players</h2>
+          <label>Dashboard username <input name="actor" required maxlength="80"></label>
+          <button>Enrol player</button>
+        </form>
+        <form id="import">
+          <h2>Import and review a source</h2>
+          <label>Source ID <input name="sourceId" required maxlength="64"></label>
+          <label>Format <select name="format"><option value="markdown">Markdown</option><option value="text">Text</option></select></label>
+          <label>Access <select name="visibility"><option value="gm">GM only</option><option value="restricted">Grants required</option><option value="public">Campaign members</option></select></label>
+          <label>Source text <textarea name="text" rows="8" required maxlength="16000"></textarea></label>
+          <button>Compile draft</button>
+        </form>
+        <ul id="sources"></ul>
+        <form id="grant">
+          <h2>Restricted knowledge</h2>
+          <label>Source ID <input name="source" required maxlength="64"></label>
+          <label>Reader type <select name="kind"><option value="player">Player</option><option value="npc">NPC</option></select></label>
+          <label>Username or NPC name <input name="subject" required maxlength="100"></label>
+          <label>Access <select name="granted"><option value="true">Grant</option><option value="false">Revoke</option></select></label>
+          <button>Save access</button>
+        </form>
+      </div>
+    </details>
+  </main>
+</body>
+</html>

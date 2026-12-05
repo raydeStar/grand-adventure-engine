@@ -486,6 +486,10 @@
     // Enter the authenticated shell immediately; background data loads can finish after the
     // dashboard is visible instead of keeping the user on the signed-in portal.
     openDashboard(state.mode);
+    const firstContactLink = UI.$('first-contact-link');
+    void fetch('/api/first-contact/campaigns').then(response => {
+      if (state.session === session) firstContactLink.classList.toggle('hidden', !response.ok);
+    }).catch(() => firstContactLink.classList.add('hidden'));
 
     try {
       await Promise.all([refreshAll(), refreshCreationOptions()]);
@@ -571,6 +575,7 @@
 
   async function forceSignedOut(message, tone = 'error') {
     state.session = null;
+    UI.$('first-contact-link').classList.add('hidden');
     state.summary = null;
     state.players = [];
     state.rooms = [];

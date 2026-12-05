@@ -70,6 +70,8 @@ public sealed record DashboardRegistrationResult(DashboardAccount? Account, stri
 
 public interface IDashboardAuthService
 {
+    /// <summary>Checks whether an administrator can enrol an existing dashboard account.</summary>
+    Task<bool> AccountExistsAsync(string username, CancellationToken ct);
     Task<DashboardAccount?> ValidateCredentialsAsync(string username, string password, CancellationToken ct = default);
     Task<DashboardRegistrationResult> RegisterAsync(string username, string password, string? displayName, CancellationToken ct = default);
     bool IsRegistrationOpen { get; }
@@ -138,6 +140,16 @@ public sealed class DashboardAuthService : IDashboardAuthService
     }
 
     public bool IsRegistrationOpen => CurrentOptions.AllowRegistration;
+
+    /// <inheritdoc />
+    public async Task<bool> AccountExistsAsync(string username, CancellationToken ct)
+    {
+        var normalized = Normalize(username);
+        if (GetConfiguredAccounts().Any(account => Normalize(account.Username) == normalized))
+            return true;
+        await using var db = await _dbContextFactory.CreateDbContextAsync(ct);
+        return await db.DashboardUsers.AnyAsync(user => user.NormalizedUsername == normalized, ct);
+    }
 
     /// <summary>
     /// Validates a login against the two configuration-backed accounts first, then the
