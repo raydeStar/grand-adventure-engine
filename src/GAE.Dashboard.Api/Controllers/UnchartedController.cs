@@ -29,6 +29,76 @@ public sealed class UnchartedController(IUnchartedGameMaster game, FirstContactS
     public async Task<IActionResult> Turn(string campaign, UnchartedTurn turn, CancellationToken ct)
         => Ok(await game.PlayAsync(campaign, Actor, turn, ct));
 
+    /// <summary>Reads the caller's authoritative character sheet, including owned gear.</summary>
+    [HttpGet("{campaign}/uncharted/sheet")]
+    public async Task<IActionResult> Sheet(string campaign, CancellationToken ct)
+        => Ok(await game.SheetAsync(campaign, Actor, ct));
+
+    /// <summary>Reads committed events from the caller's explored locations.</summary>
+    [HttpGet("{campaign}/uncharted/journal")]
+    public async Task<IActionResult> Journal(string campaign, CancellationToken ct)
+        => Ok(await game.JournalAsync(campaign, Actor, ct));
+
+    /// <summary>Snapshots the GM's selected world rules before the campaign starts.</summary>
+    [HttpPut("{campaign}/uncharted/ruleset/{worldId}")]
+    [Authorize(Policy = DashboardPolicies.AdminAccess)]
+    public async Task<IActionResult> BindRuleset(string campaign, string worldId, CancellationToken ct)
+        => Ok(await store.BindRpgRulesetAsync(campaign, worldId, ct));
+
+    /// <summary>Links the verified Discord user to an existing dashboard campaign member.</summary>
+    [HttpPut("{campaign}/uncharted/discord/members/{actor}/{discordId}")]
+    [Authorize(Policy = DashboardPolicies.AdminAccess)]
+    public async Task<IActionResult> LinkDiscord(string campaign, string actor, ulong discordId, CancellationToken ct)
+    {
+        await store.LinkDiscordAsync(campaign, actor, discordId, ct);
+        return NoContent();
+    }
+
+    /// <summary>Sets the campaign's opt-in announcement channel, or disables delivery with zero.</summary>
+    [HttpPut("{campaign}/uncharted/discord/channel/{channel}")]
+    [Authorize(Policy = DashboardPolicies.AdminAccess)]
+    public async Task<IActionResult> SetDiscordChannel(string campaign, ulong channel, CancellationToken ct)
+    {
+        await store.SetDiscordChannelAsync(campaign, channel, ct);
+        return NoContent();
+    }
+
+    /// <summary>Shows the private tabletop handoff and outstanding reviews to a dashboard GM.</summary>
+    [HttpGet("{campaign}/uncharted/gm/dossier")]
+    [Authorize(Policy = DashboardPolicies.AdminAccess)]
+    public async Task<IActionResult> Dossier(string campaign, CancellationToken ct)
+        => Ok(await store.GetDossierAsync(campaign, ct));
+
+    /// <summary>Records the GM's private directive, campaign pause, checkpoint, and review policy.</summary>
+    [HttpPut("{campaign}/uncharted/gm/control")]
+    [Authorize(Policy = DashboardPolicies.AdminAccess)]
+    public async Task<IActionResult> GmControl(string campaign, UnchartedGmControl control, CancellationToken ct)
+    {
+        await store.SaveGmControlAsync(campaign, control, ct);
+        return NoContent();
+    }
+
+    /// <summary>Pauses or resumes one player's autonomous turns.</summary>
+    [HttpPut("{campaign}/uncharted/gm/players/{actor}/{paused:bool}")]
+    [Authorize(Policy = DashboardPolicies.AdminAccess)]
+    public async Task<IActionResult> GmPlayerPause(string campaign, string actor, bool paused, CancellationToken ct)
+    {
+        await store.SetGmPlayerPauseAsync(campaign, actor, paused, ct);
+        return NoContent();
+    }
+
+    /// <summary>Stages a bounded tabletop change for a separate decision.</summary>
+    [HttpPost("{campaign}/uncharted/gm/reviews")]
+    [Authorize(Policy = DashboardPolicies.AdminAccess)]
+    public async Task<IActionResult> StageReview(string campaign, UnchartedIntervention request, CancellationToken ct)
+        => Ok(await store.StageGmInterventionAsync(campaign, Actor, request, ct));
+
+    /// <summary>Accepts or declines a pending intervention against the committed state.</summary>
+    [HttpPut("{campaign}/uncharted/gm/reviews/{id:guid}/{approve:bool}")]
+    [Authorize(Policy = DashboardPolicies.AdminAccess)]
+    public async Task<IActionResult> DecideReview(string campaign, Guid id, bool approve, CancellationToken ct)
+        => Ok(await store.DecideGmInterventionAsync(campaign, Actor, id, approve, ct));
+
     /// <summary>Searches published facts the authenticated player is allowed to read.</summary>
     [HttpGet("{campaign}/uncharted/knowledge")]
     public async Task<IActionResult> Knowledge(string campaign, [FromQuery] string query, CancellationToken ct)

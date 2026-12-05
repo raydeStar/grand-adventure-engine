@@ -11,5 +11,8 @@ public enum GameMode
     FullRpg,
 
     /// <summary>Choose Your Own Adventure — simplified state, narrative choices, no dice.</summary>
-    ChooseYourOwnAdventure
+    ChooseYourOwnAdventure,
+
+    /// <summary>Standard RPG characters owned by the asynchronous campaign dispatcher.</summary>
+    Uncharted
 }

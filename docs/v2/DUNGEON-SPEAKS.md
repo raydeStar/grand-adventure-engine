@@ -1,0 +1,36 @@
+# The Dungeon Speaks
+
+Two expeditioners can open private adventures in Discord DMs, meet in a generated shared location, fight and acquire equipment, and hand the game to a human GM. Uncharted gameplay requires `FirstContact__Enabled` and `FirstContact__Uncharted__Enabled`. The Discord adapter also requires `FirstContact__Uncharted__DiscordEnabled`.
+
+## Reproduce with the fake Discord gateway
+
+Run from the repository root with the .NET 10 SDK and Docker in Linux container mode. The test starts disposable PostgreSQL and uses an original campaign and deterministic model and dice responses.
+
+~~~powershell
+dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~DiscordAndDashboardShareOneExpedition --logger 'console;verbosity=detailed'
+pwsh -File scripts/test-first-contact.ps1 -Uncharted -Scripted
+~~~
+
+The scenario exercises Discord and dashboard identity, all three origin modes, private convergence, natural dialogue, combat and enemy turns, healing, loot, equipment, XP, a paused tabletop handoff, creature defeat approval, and replay against a restarted host. See the [evaluation](DUNGEON-SPEAKS-EVAL.md), [transcript](DUNGEON-SPEAKS-TRANSCRIPT.md), and [architecture decisions](DUNGEON-SPEAKS-ADR.md).
+
+## Verify on a private Discord server
+
+1. Provision PostgreSQL and a loopback chat-completions backend that supports JSON schema. Use private environment variables for the database connection and dashboard passwords as described in the [setup guide](../../README.md). Set `DashboardAuth__AllowRegistration=true` temporarily if the two test accounts must self-register. Start the local app on loopback.
+
+   ~~~powershell
+   $env:FirstContact__Enabled = 'true'
+   $env:FirstContact__Uncharted__Enabled = 'true'
+   $env:FirstContact__Uncharted__DiscordEnabled = 'true'
+   $env:FirstContact__Model__Endpoint = 'http://127.0.0.1:1235/v1/chat/completions'
+   $env:FirstContact__Model__Name = '<local model identifier>'
+   $env:Discord__Token = Read-Host 'Private test bot token' -MaskInput
+   dotnet run --project src/GAE.Dashboard.Api --no-launch-profile --urls http://127.0.0.1:5080
+   ~~~
+
+2. In the Discord developer portal, enable **Message Content Intent** on your test bot. Add it to an invite-only server with permission to view and send messages in a private test announcement channel. Allow DMs with the bot and turn on Developer Mode so you can copy Discord user and channel IDs.
+3. In the dashboard, create a First Contact campaign, enrol two dashboard accounts, and publish the original [Department of Downward Mobility](../../tests/GAE.Integration.Tests/Fixtures/Uncharted/department-of-downward-mobility.md) document. In **Uncharted Territory → GM controls → Discord access**, link each verified Discord user ID to its dashboard account and optionally enter the announcement channel ID. The GM can pin a world before the first character starts with `PUT /api/first-contact/{campaign}/uncharted/ruleset/{worldId}` and the normal protected dashboard request header.
+4. DM `join <campaign-id>` from both accounts. Try `origin described <idea>`, `origin random`, and `origin high-chaos`. Use `reroll` and `accept <revision>`. Check that each `map` shows only that player's introduction and that the announcement channel is quiet. A third, unlinked Discord account should receive a generic denial for the same campaign ID.
+5. From both accounts, send `go expedition trail`. Send `Follow the ventilation shaft` and use `map` to see the other explorer when both arrive. Some live routes require working a release or choosing a second path. Search an unfamiliar part of the location. Try `ask <NPC> about <topic>` and, when a creature appears, `attack <creature>`. Inspect `sheet`, `inventory`, and `journal` from Discord and compare them with the dashboard.
+6. In **GM controls**, set a shared rendezvous, pause one player and then the campaign, and verify that both transports enforce the same pause. Stage an intervention and review it before applying it. Resume play. Restart the dashboard against the same PostgreSQL database and confirm both Discord sessions, scenes, and character sheets recover.
+
+Transcript content and Discord IDs in the automated test are fictional. Live Discord connectivity requires the private-server check above. The first licensed campaign pilot remains a separate delivery.

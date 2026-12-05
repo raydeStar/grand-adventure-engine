@@ -11,10 +11,13 @@
 | 6 | Evidence compilation and editable encyclopedia | Structured extraction yields cited claims and relationships. Review deduplication, contradictions, corrections and raw-to-approved provenance. Compile reviewed mechanical rules separately. |
 | 7 | Hybrid retrieval and more source adapters | Establish a lexical baseline on original queries, then evaluate each semantic, PDF, EPUB or wiki addition against relevance, spoiler, cost and operational gates. |
 | 8 | [Uncharted Territory](UNCHARTED.md) | Players can discover and revisit source-absent locations, share environmental changes, and use constrained actions with persistent consequences. The pilot explicitly tests the world-state and spoiler gates. |
-| 9 | [Generative Origins](#generative-origins) | Players can describe, randomize, or request a high-chaos origin, revise it before acceptance, and play from a persistent starting scene. Private introductions can converge into the shared campaign. Integrate starting benefits with standard characters as the rules bridge lands. |
+| 9 | [Generative Origins](#generative-origins) | Players can describe, randomize, or request a high-chaos origin, revise it before acceptance, and play from a persistent starting scene. Private introductions can converge into the shared campaign. The milestone is complete when starting benefits carry into the standard character sheet and gameplay through the campaign's ruleset. |
 | 10 | Dungeon Crawler Carl pilot | Authorized source material and independently reviewed mechanics are available. The first personality-driven campaign package uses the system-agnostic Origins route and passes the vertical-slice and spoiler gates. |
+| 11 | [The Dungeon Speaks](DUNGEON-SPEAKS.md) | Two authorized Discord players start privately, play together in persistent generated scenes, and hand the campaign to a GM. Verify the same character and world state from the dashboard and Discord. |
 
 ## Generative Origins
+
+The current Uncharted prototype covers the onboarding flow. Keep Generative Origins on the roadmap through rules integration and the first personality-driven pilot.
 
 Give players three onboarding options.
 
@@ -28,4 +31,8 @@ Players can revise or reroll a draft before committing it. The engine validates 
 
 Support private introductory adventures that converge into persistent shared locations. Preserve each character's identity, possessions, and committed consequences on arrival. Apply the campaign's visibility rules to private history and discoveries, and validate any change to shared state at the point of convergence.
 
-Verify all three onboarding modes, revision and reroll without changes to committed state, rejection of invalid starting benefits, and two private introductions that reach the same shared location. Exercise the core flow in an original setting. Dungeon Crawler Carl is the first personality-driven implementation through a campaign profile. The core engine takes setting, voice, timeline, and rules as inputs.
+Verify all three onboarding modes, revision and reroll without changes to committed state, rejection of invalid starting benefits, and two private introductions that reach the same shared location. Exercise the core flow in an original setting. Plan Dungeon Crawler Carl as the first personality-driven implementation through a campaign profile. Other campaigns supply their own setting knowledge, personality, timeline, and rules through the same interfaces.
+
+## Later play systems
+
+Revisit sponsors, audiences, and loot boxes after the event-driven achievement and reward budgets have been exercised in play. Keep those systems optional campaign extensions.

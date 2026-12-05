@@ -1,3 +1,5 @@
+using GAE.Core.Models;
+
 namespace GAE.Engine.WorldForge;
 
 /// <summary>Campaign instructions and examples that shape proposals for play.</summary>
@@ -13,7 +15,8 @@ public sealed record UnchartedPlace(
     IReadOnlyList<ContactCitation> CanonContext);
 
 /// <summary>A stable inhabitant, object, or feature with a shared observable state.</summary>
-public sealed record UnchartedEntity(string Id, string Kind, string Name, string Description, bool Active);
+public sealed record UnchartedEntity(string Id, string Kind, string Name, string Description, bool Active,
+    int? Hp = null, int? MaxHp = null);
 
 /// <summary>A discoverable route. Unknown destinations remain hidden until explored by this player.</summary>
 public sealed record UnchartedPassage(string Name, string Access, bool Blocked, string? DestinationId, string? Destination);
@@ -21,16 +24,51 @@ public sealed record UnchartedPassage(string Name, string Access, bool Blocked, 
 /// <summary>An authenticated player's current view of the persistent graph.</summary>
 public sealed record UnchartedScene(
     UnchartedPlace Place, int Version, IReadOnlyList<UnchartedEntity> Entities,
-    IReadOnlyList<UnchartedPassage> Passages, IReadOnlyList<string> RecentEvents);
+    IReadOnlyList<UnchartedPassage> Passages, IReadOnlyList<string> RecentEvents,
+    IReadOnlyList<string>? NearbyPlayers = null, UnchartedLandmark? Rendezvous = null);
 
 /// <summary>Binds a turn to an actor-supplied receipt ID and the scene the actor observed.</summary>
 public sealed record UnchartedTurn(Guid ActionId, string SceneId, int ExpectedVersion, string Text);
 
 /// <summary>A durable operation result. The live scene can be fetched separately after a retry.</summary>
-public sealed record UnchartedResult(string Outcome, string Message, string SceneId, int Version, UnchartedCheck? Check = null);
+public sealed record UnchartedResult(string Outcome, string Message, string SceneId, int Version, UnchartedCheck? Check = null,
+    IReadOnlyList<UnchartedRoll>? Rolls = null);
 
 /// <summary>Records a rule-driven check independently from model prose.</summary>
 public sealed record UnchartedCheck(string Skill, int Total, int Difficulty, bool Success);
+
+/// <summary>Records the actual dice and modifiers applied by the host for an RPG operation.</summary>
+public sealed record UnchartedRoll(
+    string Purpose, string Expression, IReadOnlyList<int> Dice, int Modifier, int Total, int? Target, bool Success);
+
+/// <summary>Private projection of the same persisted standard character used to resolve campaign turns.</summary>
+public sealed record UnchartedSheet(string Name, string Background, string Ruleset, int Level, int Xp, int Gold,
+    int Hp, int MaxHp, int Mp, int MaxMp, IReadOnlyDictionary<string, int> Attributes, IReadOnlyList<string> Proficiencies,
+    IReadOnlyList<InventoryItem> Inventory, IReadOnlyList<InventoryItem> Equipped, IReadOnlyList<string>? Achievements = null);
+
+/// <summary>Private GM controls for stopping AI play and preparing a human-led session.</summary>
+public sealed record UnchartedGmControl(bool Paused, bool ReviewVictories, string Directive, string? Rendezvous);
+
+/// <summary>Defines a concrete intervention for human review against the observed scene.</summary>
+public sealed record UnchartedIntervention(Guid Id, string Kind, string Actor, string Place, int Version, string Target, bool Active);
+
+/// <summary>Reports a durable review and its current disposition.</summary>
+public sealed record UnchartedInterventionReview(UnchartedIntervention Intervention, string Status, string Author, string? Reviewer);
+
+/// <summary>Shows an authorized GM the player's scene, character state, and pending threads.</summary>
+public sealed record UnchartedDossierPlayer(string Actor, bool Paused, UnchartedScene Scene, UnchartedSheet? Sheet,
+    UnchartedOrigin? Origin);
+
+/// <summary>Projects the campaign state needed to run a tabletop handoff.</summary>
+public sealed record UnchartedDossier(UnchartedGmControl Control, IReadOnlyList<UnchartedDossierPlayer> Players,
+    IReadOnlyList<UnchartedLandmark> SharedLocations, IReadOnlyList<UnchartedInterventionReview> Reviews,
+    IReadOnlyList<UnchartedJournalEntry> History);
+
+/// <summary>Identifies the immutable rules and item-template snapshot selected for play.</summary>
+public sealed record UnchartedRulesetBinding(string WorldId, string Revision);
+
+/// <summary>Shows committed history visible to the requesting explorer.</summary>
+public sealed record UnchartedJournalEntry(DateTimeOffset At, string Place, string Event);
 
 /// <summary>Identifies an already reachable place the model may propose connecting to.</summary>
 public sealed record UnchartedLandmark(string Id, string Name, string Kind, string? ParentId);
@@ -40,7 +78,11 @@ public sealed record UnchartedInput(
     string Action, string Target, string Voice, UnchartedPersonality Personality, UnchartedScene Scene,
     IReadOnlyList<UnchartedLandmark> Landmarks, IReadOnlyList<ContactChoice> Canon,
     IReadOnlyList<UnchartedGmFact> GmFacts, IReadOnlyList<string> Timeline, IReadOnlyList<string> AllowedOutcomes,
-    IReadOnlyList<string> EstablishedPlaceNames);
+    IReadOnlyList<string> EstablishedPlaceNames, IReadOnlyList<UnchartedNarrativeNote>? NarrativeMemory = null,
+    string? Dialogue = null);
+
+/// <summary>Reminds proposals of recurring motifs, character motives and unresolved threads within the eligible viewpoint.</summary>
+public sealed record UnchartedNarrativeNote(string Concept, string Joke, string Motive, string Consequence, string Thread, string Device);
 
 /// <summary>An untrusted object or inhabitant proposal. The host supplies IDs and state.</summary>
 public sealed record UnchartedEntityDraft(string Kind, string Name, string Description);
@@ -48,7 +90,7 @@ public sealed record UnchartedEntityDraft(string Kind, string Name, string Descr
 /// <summary>An untrusted proposal for one bounded expansion or a local consequence.</summary>
 public sealed record UnchartedProposal(
     string Outcome, string Name, string Description, string Access, string ExistingPlaceId,
-    IReadOnlyList<UnchartedEntityDraft> Entities);
+    IReadOnlyList<UnchartedEntityDraft> Entities, UnchartedNarrativeNote? Note = null);
 
 /// <summary>Requests a new private preview or a revision without modifying campaign state.</summary>
 public sealed record UnchartedOriginRequest(Guid RequestId, int ExpectedRevision, string Mode, string Description);
@@ -95,4 +137,10 @@ public interface IUnchartedGameMaster
 
     /// <summary>Runs a validated natural-language turn, recording its mechanically committed outcome.</summary>
     Task<UnchartedResult> PlayAsync(string campaign, string actor, UnchartedTurn turn, CancellationToken ct);
+
+    /// <summary>Reads the actor's RPG character sheet and inventory.</summary>
+    Task<UnchartedSheet?> SheetAsync(string campaign, string actor, CancellationToken ct);
+
+    /// <summary>Reads campaign events the current actor may see.</summary>
+    Task<IReadOnlyList<UnchartedJournalEntry>> JournalAsync(string campaign, string actor, CancellationToken ct);
 }

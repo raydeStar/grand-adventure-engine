@@ -6,6 +6,7 @@ using GAE.Core.Models;
 using GAE.Core.Registry;
 using GAE.Engine.Configuration;
 using GAE.Engine.Worlds;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System.Text;
@@ -29,6 +30,9 @@ public class DiscordBotService : IHostedService, IDiscordNotifier
     private readonly ILogger<DiscordBotService> _logger;
     private readonly string _token;
     private readonly string _sessionsPath;
+    private readonly IServiceScopeFactory? _unchartedScopes;
+    private readonly CancellationTokenSource _unchartedStop = new();
+    private Task? _announcementPump;
 
     // Creation sessions keyed by Discord user ID
     private readonly Dictionary<ulong, AiCreationSession> _creationSessions = [];
@@ -54,7 +58,8 @@ public class DiscordBotService : IHostedService, IDiscordNotifier
         GameRulesConfig rules,
         ILogger<DiscordBotService> logger,
         string token,
-        string dataDir = "")
+        string dataDir = "",
+        IServiceScopeFactory? unchartedScopes = null)
     {
         _client = client;
         _engine = engine;
@@ -66,6 +71,7 @@ public class DiscordBotService : IHostedService, IDiscordNotifier
         _logger = logger;
         _token = token;
         _sessionsPath = string.IsNullOrEmpty(dataDir) ? "" : Path.Combine(dataDir, "pending-creations.json");
+        _unchartedScopes = unchartedScopes;
 
         // Restore any creation sessions that survived a container restart
         RestoreCreationSessions();
@@ -86,12 +92,17 @@ public class DiscordBotService : IHostedService, IDiscordNotifier
 
         await _client.LoginAsync(TokenType.Bot, _token);
         await _client.StartAsync();
+        if (_unchartedScopes is not null)
+            _announcementPump = PumpUnchartedAnnouncementsAsync(_unchartedStop.Token);
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         _logger.LogInformation("Discord bot shutting down — persisting {Count} creation session(s)", _creationSessions.Count);
         PersistCreationSessions();
+        await _unchartedStop.CancelAsync();
+        if (_announcementPump is not null)
+            await _announcementPump.WaitAsync(cancellationToken);
         await _client.StopAsync();
     }
 
@@ -354,6 +365,23 @@ public class DiscordBotService : IHostedService, IDiscordNotifier
         var content = message.Content.Trim();
         if (string.IsNullOrEmpty(content)) return;
 
+        if (_unchartedScopes is not null && message.Channel is SocketDMChannel direct)
+        {
+            try
+            {
+                await using var scope = _unchartedScopes.CreateAsyncScope();
+                var dispatcher = scope.ServiceProvider.GetRequiredService<UnchartedDiscordDispatcher>();
+                await dispatcher.ReceiveAsync(new UnchartedDiscordMessage(message.Id, message.Author.Id, direct.Id, true, content),
+                    new SocketUnchartedGateway(_client, direct), _unchartedStop.Token);
+            }
+            catch (OperationCanceledException) when (_unchartedStop.IsCancellationRequested) { }
+            catch (Exception error)
+            {
+                _logger.LogWarning("Expedition DM delivery failed ({ExceptionType}). The mailroom has misplaced a shoe.", error.GetType().Name);
+            }
+            return;
+        }
+
         try
         {
             // Admin commands in #dm-room
@@ -385,6 +413,41 @@ public class DiscordBotService : IHostedService, IDiscordNotifier
                 message.Author.Username, content[..Math.Min(100, content.Length)]);
             try { await message.Channel.SendMessageAsync("Something went wrong. Try again."); }
             catch { /* best effort */ }
+        }
+    }
+
+    private async Task PumpUnchartedAnnouncementsAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                if (_client.ConnectionState != ConnectionState.Connected)
+                    continue;
+                try
+                {
+                    await using var scope = _unchartedScopes!.CreateAsyncScope();
+                    await scope.ServiceProvider.GetRequiredService<UnchartedDiscordDispatcher>()
+                        .DeliverSharedEventsAsync(new SocketUnchartedGateway(_client), ct);
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    _logger.LogWarning("Expedition announcement delivery failed ({ExceptionType}).", error.GetType().Name);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    private sealed class SocketUnchartedGateway(DiscordSocketClient client, SocketDMChannel? direct = null) : IUnchartedDiscordGateway
+    {
+        public async Task SendAsync(ulong channel, string text, CancellationToken ct)
+        {
+            var target = direct?.Id == channel ? (IMessageChannel)direct : client.GetChannel(channel) as SocketTextChannel;
+            if (target is null)
+                throw new InvalidOperationException("The Discord announcement channel is unavailable.");
+            await target.SendMessageAsync(text, options: new RequestOptions { CancelToken = ct }, allowedMentions: AllowedMentions.None);
         }
     }
 

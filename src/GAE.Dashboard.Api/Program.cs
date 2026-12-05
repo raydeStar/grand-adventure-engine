@@ -207,8 +207,12 @@ builder.Services.AddSingleton<IRealmTravelService>(sp =>
 
 // Discord bot
 var discordToken = builder.Configuration["Discord:Token"] ?? "";
+var unchartedDiscord = builder.Configuration.GetValue<bool>("FirstContact:Enabled") &&
+    builder.Configuration.GetValue<bool>("FirstContact:Uncharted:Enabled") &&
+    builder.Configuration.GetValue<bool>("FirstContact:Uncharted:DiscordEnabled");
 builder.Services.AddSingleton(new DiscordSocketConfig { GatewayIntents = Discord.GatewayIntents.AllUnprivileged | Discord.GatewayIntents.MessageContent });
 builder.Services.AddSingleton<DiscordSocketClient>();
+builder.Services.AddScoped<UnchartedDiscordDispatcher>();
 if (!string.IsNullOrEmpty(discordToken) && discordToken != "YOUR_DISCORD_BOT_TOKEN_HERE")
 {
     builder.Services.AddSingleton<DiscordBotService>(sp => new DiscordBotService(
@@ -221,7 +225,8 @@ if (!string.IsNullOrEmpty(discordToken) && discordToken != "YOUR_DISCORD_BOT_TOK
         sp.GetRequiredService<GameRulesConfig>(),
         sp.GetRequiredService<ILogger<DiscordBotService>>(),
         discordToken,
-        dataDir));
+        dataDir,
+        unchartedDiscord ? sp.GetRequiredService<IServiceScopeFactory>() : null));
     builder.Services.AddHostedService(sp => sp.GetRequiredService<DiscordBotService>());
     builder.Services.AddSingleton<IDiscordNotifier>(sp => sp.GetRequiredService<DiscordBotService>());
 }

@@ -1,0 +1,226 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
+using GAE.Engine.WorldForge;
+
+namespace GAE.Discord;
+
+/// <summary>Captures immutable Discord-provided identity and channel facts for private play.</summary>
+public sealed record UnchartedDiscordMessage(ulong Id, ulong Sender, ulong Channel, bool IsDirect, string Text);
+
+/// <summary>Separates the Discord gateway from persistence and gameplay so delivery can be tested locally.</summary>
+public interface IUnchartedDiscordGateway
+{
+    /// <summary>Sends an unmentioned message through the selected Discord channel.</summary>
+    Task SendAsync(ulong channel, string text, CancellationToken ct);
+}
+
+/// <summary>Routes Discord direct messages through the same campaign and character APIs as the dashboard.</summary>
+public sealed class UnchartedDiscordDispatcher(FirstContactStore store, IUnchartedGameMaster game)
+{
+    private const string Help = "`join <campaign>` chooses a campaign the GM linked to you.\n" +
+        "`origin described <idea>`, `origin random`, `origin high-chaos`, `reroll`, `accept <revision>` start a private adventure.\n" +
+        "`sheet`, `inventory`, `map`, and `journal` summarize your progress. Speak naturally to act. " +
+        "Try `look`, `go through <passage>`, `talk to <name>`, `attack <creature>`, `equip <item>`, or `use <item>`.";
+
+    /// <summary>Handles a private message and delivers at most one reply per Discord message ID.</summary>
+    public async Task<bool> ReceiveAsync(UnchartedDiscordMessage message, IUnchartedDiscordGateway gateway, CancellationToken ct)
+    {
+        if (!message.IsDirect || message.Sender == 0 || message.Id == 0 || message.Channel == 0)
+            return false;
+        var text = message.Text.Trim();
+        if (text.Length == 0)
+            return true;
+        if (text.StartsWith("!expedition ", StringComparison.OrdinalIgnoreCase))
+            text = text[12..].Trim();
+        else if (text.Equals("!expedition", StringComparison.OrdinalIgnoreCase))
+            text = "help";
+
+        string response;
+        try
+        {
+            response = await RespondAsync(message, text, ct);
+        }
+        catch (FirstContactException error)
+        {
+            response = error.Status switch
+            {
+                403 or 404 => "That expedition or action is unavailable to this account.",
+                502 => "The next scene is still taking shape. Try your action again in a new message.",
+                _ => error.Message
+            };
+        }
+        if (await store.ClaimDiscordReplyAsync(message.Id, ct))
+            await SendChunksAsync(gateway, message.Channel, response, ct);
+        await DeliverSharedEventsAsync(gateway, ct);
+        return true;
+    }
+
+    /// <summary>Delivers a bounded batch of curated events scheduled by either transport.</summary>
+    public async Task DeliverSharedEventsAsync(IUnchartedDiscordGateway gateway, CancellationToken ct)
+    {
+        for (var count = 0; count < 20; count++)
+        {
+            var announcement = await store.ClaimDiscordAnnouncementAsync(ct);
+            if (announcement is null)
+                return;
+            await gateway.SendAsync(announcement.Channel, announcement.Message, ct);
+        }
+    }
+
+    private async Task<string> RespondAsync(UnchartedDiscordMessage message, string text, CancellationToken ct)
+    {
+        var parts = text.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var command = parts.FirstOrDefault()?.ToLowerInvariant();
+        var arguments = parts.Length == 2 ? parts[1] : "";
+        if (command is "help" or null)
+            return Help;
+        if (command == "join")
+        {
+            if (arguments.Length is < 1 or > 60)
+                return "Use `join <campaign>` with the campaign ID your GM provided.";
+            var selected = await store.SelectDiscordCampaignAsync(message.Sender, message.Id, arguments, ct);
+            return selected is null ? "That expedition is unavailable to this account." : "Expedition selected. Use `origin` to review your character's start, or `map` to see where you stand.";
+        }
+        var link = await store.ResolveDiscordMessageAsync(message.Sender, message.Id, ct);
+        if (link is null)
+            return "Ask the GM to link your Discord account, then use `join <campaign>`.";
+        var (campaign, actor) = link;
+        switch (command)
+        {
+            case "origin":
+            case "reroll":
+            case "accept":
+                return await RespondToOriginAsync(message.Id, campaign, actor, command, arguments, ct);
+            case "sheet":
+            case "inventory":
+                var sheet = await game.SheetAsync(campaign, actor, ct);
+                return sheet is null ? "Accept an origin before opening your character sheet." : RenderSheet(sheet, command == "inventory");
+            case "map":
+                return RenderScene(await game.InspectAsync(campaign, actor, ct));
+            case "journal":
+                var journal = await game.JournalAsync(campaign, actor, ct);
+                return journal.Count == 0 ? "Your journal is empty." : string.Join('\n', journal.Take(12).Select(entry => $"{entry.Place} · {entry.Event}"));
+        }
+
+        var origin = await store.GetOriginAsync(campaign, actor, ct);
+        if (origin.CanPreview)
+            return "Start with `origin described <idea>`, `origin random`, or `origin high-chaos`.";
+        var id = ActionId(message.Id);
+        var turn = await store.ObservedDiscordTurnAsync(campaign, actor, id, text, ct);
+        if (turn is null)
+        {
+            var scene = await game.InspectAsync(campaign, actor, ct);
+            turn = new UnchartedTurn(id, scene.Place.Id, scene.Version, text);
+        }
+        UnchartedResult result;
+        try
+        {
+            result = await game.PlayAsync(campaign, actor, turn, ct);
+        }
+        catch (FirstContactException error) when (error.Status == 409)
+        {
+            var receipt = await store.ObservedDiscordTurnAsync(campaign, actor, id, text, ct);
+            if (receipt is null)
+                return "The scene changed while you acted. Use `map`, then send the action again if it still fits.";
+            result = await game.PlayAsync(campaign, actor, receipt, ct);
+        }
+        var trace = result.Rolls ?? [];
+        return trace.Count == 0 ? result.Message : result.Message + "\n" + string.Join('\n', trace.Select(RenderRoll));
+    }
+
+    private async Task<string> RespondToOriginAsync(ulong messageId, string campaign, string actor, string command,
+        string arguments, CancellationToken ct)
+    {
+        if (command == "accept")
+        {
+            if (!int.TryParse(arguments, out var revision) || revision < 1)
+                return "Use `accept <revision>` with the number on your preview.";
+            var accepted = await store.AcceptOriginAsync(campaign, actor, revision, ct);
+            return $"{accepted.Draft.Name}, your adventure begins.\n" + RenderScene(await game.InspectAsync(campaign, actor, ct));
+        }
+
+        var state = await store.GetOriginAsync(campaign, actor, ct);
+        if (command == "origin" && arguments.Length == 0)
+            return state.Origin is null ? "Start with `origin described <idea>`, `origin random`, or `origin high-chaos`." : RenderOrigin(state.Origin);
+
+        var id = ActionId(messageId);
+        var request = await store.DiscordOriginRequestAsync(campaign, actor, id, ct);
+        if (request is null)
+        {
+            var split = arguments.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var previous = command == "reroll" ? await store.DiscordOriginRequestAsync(campaign, actor, null, ct) : null;
+            var mode = command == "reroll" ? previous?.Mode ?? "random" : split.FirstOrDefault()?.ToLowerInvariant();
+            var description = split.Length > 1 ? split[1] : "";
+            if (previous is not null)
+                description = previous.Description;
+            request = new UnchartedOriginRequest(id, state.Origin?.Revision ?? 0, mode ?? "", description);
+        }
+        try
+        {
+            return RenderOrigin(await store.PreviewOriginAsync(campaign, actor, request, ct));
+        }
+        catch (FirstContactException error) when (error.Status == 409)
+        {
+            var receipt = await store.DiscordOriginRequestAsync(campaign, actor, id, ct);
+            if (receipt is null)
+                throw;
+            return RenderOrigin(await store.PreviewOriginAsync(campaign, actor, receipt, ct));
+        }
+    }
+
+    private static Guid ActionId(ulong message)
+    {
+        Span<byte> id = stackalloc byte[8];
+        BinaryPrimitives.WriteUInt64BigEndian(id, message);
+        return new Guid(SHA256.HashData(id).AsSpan(0, 16));
+    }
+
+    private static string RenderOrigin(UnchartedOrigin origin)
+    {
+        var draft = origin.Draft;
+        return $"{draft.Name} · origin {origin.Revision}\n{draft.Background}\n{draft.StartingPlace}: {draft.Circumstances}\n" +
+            $"Possessions: {RenderList(draft.Possessions)}\nProficiencies: {RenderList(draft.Proficiencies)}\n{draft.Hook}\n" +
+            (origin.Accepted ? "Origin accepted." : $"Use `accept {origin.Revision}`, `reroll`, or describe a revised origin.");
+    }
+
+    private static string RenderSheet(UnchartedSheet sheet, bool inventory)
+    {
+        var items = $"Carried: {RenderList(sheet.Inventory.GroupBy(item => item.Name).Select(group => $"{group.Key} ×{group.Sum(item => item.Quantity)}"))}\n" +
+            $"Equipped: {RenderList(sheet.Equipped.Select(item => item.Name).Distinct())}";
+        return inventory ? items : $"{sheet.Name} · level {sheet.Level} · XP {sheet.Xp}\n" +
+            $"Health {sheet.Hp}/{sheet.MaxHp} · Magic {sheet.Mp}/{sheet.MaxMp} · Gold {sheet.Gold}\n" +
+            $"{string.Join(" · ", sheet.Attributes.Select(stat => $"{stat.Key.ToUpperInvariant()} {stat.Value}"))}\n" +
+            $"Proficiencies: {RenderList(sheet.Proficiencies)}\n" + items;
+    }
+
+    private static string RenderScene(UnchartedScene scene)
+        => $"{scene.Place.Name}\n{scene.Place.Description}\n" +
+            $"Nearby: {RenderList(scene.Entities.GroupBy(entity => entity.Name).Select(group => group.Key + (group.First().Hp == 0 ? " (defeated)" : "")))}\n" +
+            $"Passages: {RenderList(scene.Passages.Select(edge => edge.Name + (edge.Blocked ? " (closed)" : "")))}" +
+            (scene.NearbyPlayers is { Count: > 0 } actors ? $"\nFellow explorers: {RenderList(actors.GroupBy(name => name).Select(group =>
+                group.Count() == 1 ? group.Key : $"{group.Key} ×{group.Count()}"))}" : "") +
+            (scene.Rendezvous is { } rendezvous ? $"\nGM rendezvous: {rendezvous.Name}" : "");
+
+    private static string RenderRoll(UnchartedRoll roll)
+        => $"{roll.Purpose}: [{string.Join(", ", roll.Dice)}] {roll.Modifier:+#;-#;+0} = {roll.Total}" +
+            (roll.Target is { } target ? $" against {target}" : "");
+
+    private static string RenderList(IEnumerable<string> values) => string.Join(", ", values.DefaultIfEmpty("—"));
+
+    private static async Task SendChunksAsync(IUnchartedDiscordGateway gateway, ulong target, string text, CancellationToken ct)
+    {
+        var chunk = new StringBuilder();
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (chunk.Length + rune.Utf16SequenceLength > 1900)
+            {
+                await gateway.SendAsync(target, chunk.ToString(), ct);
+                chunk.Clear();
+            }
+            chunk.Append(rune.ToString());
+        }
+        if (chunk.Length > 0)
+            await gateway.SendAsync(target, chunk.ToString(), ct);
+    }
+}

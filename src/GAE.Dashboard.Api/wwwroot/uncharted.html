@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Uncharted Territory | Grand Adventure Engine</title>
   <link rel="stylesheet" href="css/first-contact.css?v=1">
-  <script src="js/uncharted.js?v=2" defer></script>
+  <script src="js/uncharted.js?v=3" defer></script>
 </head>
 <body>
   <header>
@@ -32,6 +32,8 @@
     <section id="play" hidden>
       <h2 id="place">Expedition</h2>
       <p id="description"></p>
+      <p id="company" hidden></p>
+      <p id="checkpoint" hidden></p>
       <form id="turn">
         <label>Your action <input id="action" name="action" autocomplete="off" required maxlength="420" placeholder="Follow the ventilation shaft"></label>
         <button>Act</button>
@@ -40,6 +42,10 @@
       <ol id="log" aria-live="polite"></ol>
       <div id="routes"></div>
       <ul id="entities"></ul>
+      <details>
+        <summary>Character sheet</summary>
+        <div id="sheet"></div>
+      </details>
       <details>
         <summary>Recent activity here</summary>
         <ul id="history"></ul>
@@ -54,7 +60,28 @@
       <ul id="knowledge"></ul>
     </section>
     <details id="gm" hidden>
-      <summary>Campaign generation settings</summary>
+      <summary>GM controls</summary>
+      <form id="gm-control">
+        <label><input name="paused" type="checkbox"> Pause AI turns for the campaign</label>
+        <label><input name="reviewVictories" type="checkbox"> Review creature defeats before committing</label>
+        <label>Private handoff notes <textarea name="directive" maxlength="1600"></textarea></label>
+        <label>Group rendezvous <select name="rendezvous" id="rendezvous"></select></label>
+        <button>Save handoff</button>
+        <button id="refresh-dossier" type="button">Refresh dossier</button>
+      </form>
+      <section id="dossier"></section>
+      <details>
+        <summary>Discord access</summary>
+        <form id="discord-link">
+          <label>Campaign account <input name="actor" required maxlength="100"></label>
+          <label>Verified Discord user ID <input name="id" required inputmode="numeric" pattern="[0-9]{1,20}"></label>
+          <button>Link account</button>
+        </form>
+        <form id="discord-channel">
+          <label>Announcement channel ID (0 disables) <input name="id" required inputmode="numeric" pattern="[0-9]{1,20}"></label>
+          <button>Save channel</button>
+        </form>
+      </details>
       <form id="profile">
         <label>Humor <textarea name="humor" required maxlength="360"></textarea></label>
         <label>Absurdity <textarea name="absurdity" required maxlength="360"></textarea></label>

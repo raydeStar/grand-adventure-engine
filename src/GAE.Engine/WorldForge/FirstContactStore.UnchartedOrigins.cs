@@ -43,7 +43,7 @@ public sealed partial class FirstContactStore
             .Where(entry => !entry.Inference && !entry.Contradiction)
             .OrderByDescending(entry => entry.Kind == "constraint").Take(15)
             .Select(entry => new ContactChoice(entry.Id, $"{entry.Subject} {entry.Predicate} {entry.Value}")).ToArray();
-        var limits = OriginRules();
+        var limits = OriginRules(await GetRpgRulesAsync(c, null, campaign, ct));
         var input = new UnchartedOriginInput(request.Mode, request.Description, state.Name, state.Voice,
             await PersonalityAsync(c, campaign, ct), limits, evidence, await GmFactsAsync(c, null, campaign, ct),
             await UnchartedTimelineAsync(c, campaign, ct), prior?.Origin.Draft, request.RequestId.ToString("N"));
@@ -88,10 +88,11 @@ public sealed partial class FirstContactStore
             throw Conflict("Review the latest origin draft before accepting.");
         if (preview.Origin.Accepted)
             return preview.Origin;
+        await RequireUnchartedRunningAsync(c, tx, campaign, actor, ct);
         await RequireOriginDraftAsync(c, tx, campaign, actor, preview, revision, ct);
         if (preview.Epoch != state.Epoch)
             throw Conflict("The setting changed after this preview. Revise it before accepting.");
-        var cleaned = LimitOrigin(preview.Origin.Draft, OriginRules());
+        var cleaned = LimitOrigin(preview.Origin.Draft, OriginRules(await GetRpgRulesAsync(c, tx, campaign, ct)));
         if (cleaned.Declined.Count > 0)
             throw Conflict("Starting allowances changed. Preview the origin again.");
 
@@ -107,6 +108,8 @@ public sealed partial class FirstContactStore
         await ArriveUnchartedAsync(c, tx, campaign, actor, place.Id, null, ct);
         await WriteAsync(c, tx, "INSERT INTO uc_origin_accepted(campaign,actor,revision,place) VALUES ($1,$2,$3,$4)",
             ct, campaign, actor, revision, place.Id);
+        await db.Database.UseTransactionAsync(tx, ct);
+        await EnsureRpgCharacterAsync(db, c, tx, campaign, actor, place.Id, draft, ct);
         await tx.CommitAsync(ct);
         return preview.Origin with { Accepted = true, StartingPlaceId = place.Id };
     }
@@ -145,10 +148,16 @@ public sealed partial class FirstContactStore
     private static UnchartedOrigin ReplayOrigin(OriginRecord record, UnchartedOriginRequest request)
         => request == record.Request ? record.Origin : throw Conflict("That preview ID already belongs to another request.");
 
-    private UnchartedOriginRules OriginRules()
-        => new(rules.CharacterCreation.StartingItems.Distinct(StringComparer.OrdinalIgnoreCase).Take(32).ToArray(),
-            rules.SkillChecks.StatMapping.Keys.Concat(rules.SkillChecks.SocialSkills.Keys)
-                .Distinct(StringComparer.OrdinalIgnoreCase).Take(32).ToArray(), rules.CharacterCreation.StartingLevel);
+    private static UnchartedOriginRules OriginRules(RpgRules snapshot)
+    {
+        var ruleset = snapshot.Rules;
+        var level = Math.Clamp(ruleset.CharacterCreation.StartingLevel, 1, Math.Max(1, ruleset.Leveling.MaxLevel));
+        var items = ruleset.CharacterCreation.StartingItems.Where(name =>
+            PickItemTemplate(snapshot, name) is { } item && item.RequiredLevel <= level && item.RequiredClasses.Count == 0);
+        return new UnchartedOriginRules(items.Distinct(StringComparer.OrdinalIgnoreCase).Take(32).ToArray(),
+            ruleset.SkillChecks.StatMapping.Keys.Concat(ruleset.SkillChecks.SocialSkills.Keys)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Take(32).ToArray(), level);
+    }
 
     private static (UnchartedOriginDraft Draft, IReadOnlyList<string> Declined) LimitOrigin(
         UnchartedOriginDraft proposed, UnchartedOriginRules limits)

@@ -23,4 +23,4 @@ Use `-Uncharted -ModelName <served-model-id> -ReasoningEffort none` instead of `
 3. Open **Uncharted Territory** from First Contact. An enrolled player can create a private origin or start at the expedition region. A GM can configure humor, absurdity, danger, pacing, surprise, player agency, and examples on the same page.
 4. Try “Follow the ventilation shaft”, “Investigate the noise behind the wall”, or “Search the abandoned lockers”. Use **Look** to refresh shared changes. Revisit a passage by name or go back along the previous route.
 
-Automated assertions and live-model results are in the [evaluation](UNCHARTED-EVAL.md). The [architecture decisions](UNCHARTED-ADR.md) describe the validation boundary and the Discord integration plan.
+Automated assertions and live-model results are in the [evaluation](UNCHARTED-EVAL.md). The [architecture decisions](UNCHARTED-ADR.md) describe the validation boundary. [The Dungeon Speaks](DUNGEON-SPEAKS.md) adds the Discord playtest and GM handoff.

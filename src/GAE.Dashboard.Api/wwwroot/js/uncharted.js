@@ -59,6 +59,12 @@
     state.scene = scene;
     $('place').textContent = scene.place.name;
     $('description').textContent = scene.place.description;
+    const company = new Map();
+    for (const name of scene.nearbyPlayers ?? []) company.set(name, (company.get(name) ?? 0) + 1);
+    $('company').hidden = !company.size;
+    $('company').textContent = 'Fellow explorers · ' + [...company].map(([name, count]) => count === 1 ? name : `${name} ×${count}`).join(', ');
+    $('checkpoint').hidden = !scene.rendezvous;
+    $('checkpoint').textContent = scene.rendezvous ? 'GM rendezvous · ' + scene.rendezvous.name : '';
     $('routes').replaceChildren(...scene.passages.map(passage => button(
       passage.name + (passage.blocked ? ' (shut)' : ''), 'go ' + passage.name)));
     $('entities').replaceChildren(...scene.entities.map(entity => {
@@ -68,6 +74,9 @@
           (entity.active ? 'deactivate ' : 'activate ') + entity.name));
       if (entity.kind === 'npc' || entity.kind === 'creature')
         line.append(' ', button('Talk', 'talk to ' + entity.name));
+      if (entity.kind === 'creature' && entity.hp !== 0)
+        line.append(' ', button('Attack', 'attack ' + entity.name));
+      if (entity.hp === 0) line.append(' (defeated)');
       return line;
     }));
     $('history').replaceChildren(...scene.recentEvents.map(event => label('li', event)));
@@ -75,10 +84,108 @@
 
   async function look() {
     const campaign = state.campaign;
-    const scene = await request(route('scene'));
+    const [scene, sheet] = await Promise.all([request(route('scene')), request(route('sheet'))]);
     if (campaign !== state.campaign) return;
     $('play').hidden = $('archive').hidden = false;
     render(scene);
+    $('sheet').replaceChildren(...sheetNodes(sheet, true));
+  }
+
+  function sheetNodes(sheet, play) {
+    if (!sheet) return [label('p', 'Accept an origin to establish your character.')];
+    const group = (items, equipped) => {
+      const counts = new Map();
+      for (const item of items) {
+        const entry = counts.get(item.name);
+        counts.set(item.name, { ...item, quantity: item.quantity + (entry?.quantity ?? 0) });
+      }
+      const list = label('ul', '');
+      for (const item of counts.values()) {
+        const row = label('li', item.name + (item.quantity > 1 ? ` ×${item.quantity}` : ''));
+        if (play && item.isConsumable && !equipped) row.append(' ', button('Use', 'use ' + item.name));
+        if (play && item.isEquippable) row.append(' ', button(equipped ? 'Unequip' : 'Equip', (equipped ? 'unequip ' : 'equip ') + item.name));
+        list.append(row);
+      }
+      if (!items.length) list.append(label('li', 'Empty'));
+      return list;
+    };
+    const values = [label('p', `${sheet.name} · level ${sheet.level} · ${sheet.xp} XP · ${sheet.gold} gold`),
+      label('p', `Health ${sheet.hp}/${sheet.maxHp} · Magic ${sheet.mp}/${sheet.maxMp}`),
+      label('p', Object.entries(sheet.attributes).map(([stat, value]) => `${stat.toUpperCase()} ${value}`).join(' · ')),
+      label('p', 'Carried'), group(sheet.inventory, false), label('p', 'Equipped'), group(sheet.equipped, true)];
+    if (sheet.proficiencies.length) values.push(label('p', sheet.proficiencies.join(' · ')));
+    if (sheet.achievements?.length) values.push(label('p', sheet.achievements.join(' · ')));
+    return values;
+  }
+
+  function gmButton(text, action) {
+    const node = label('button', text);
+    node.type = 'button';
+    node.addEventListener('click', async () => {
+      node.disabled = true;
+      try {
+        await action();
+        await loadDossier();
+      } catch (error) {
+        report(error);
+      } finally {
+        node.disabled = false;
+      }
+    });
+    return node;
+  }
+
+  async function loadDossier() {
+    const campaign = state.campaign;
+    const dossier = await request(route('gm/dossier'));
+    if (campaign !== state.campaign) return;
+    const { control, players, sharedLocations, reviews, history } = dossier;
+    const form = $('gm-control').elements;
+    form.paused.checked = control.paused;
+    form.reviewVictories.checked = control.reviewVictories;
+    form.directive.value = control.directive;
+    const checkpoint = label('option', 'Choose a shared location');
+    checkpoint.value = '';
+    $('rendezvous').replaceChildren(checkpoint, ...sharedLocations.map(place => {
+      const option = label('option', place.name);
+      option.value = place.id;
+      return option;
+    }));
+    $('rendezvous').value = control.rendezvous ?? '';
+
+    const populate = player => {
+      const detail = label('details', '');
+      const { scene, actor, sheet } = player;
+      const stage = (kind, target = '', active = false) => request(route('gm/reviews'), 'POST',
+        { id: turnId(), actor, kind, place: scene.place.id, version: scene.version, target, active });
+      detail.append(label('summary', `${actor} · ${scene.place.name}${player.paused ? ' · paused' : ''}`),
+        label('p', scene.place.description), ...sheetNodes(sheet, false),
+        gmButton(player.paused ? 'Resume player' : 'Pause player',
+          () => request(route('gm/players/' + encodeURIComponent(actor) + '/' + !player.paused), 'PUT')));
+      if (player.origin) detail.append(label('p', player.origin.draft.hook));
+      if (sheet) detail.append(gmButton('Stage health recovery', () => stage('restore')));
+      for (const entity of scene.entities) {
+        detail.append(label('p', entity.name + ' · ' + entity.description));
+        if (entity.kind === 'feature') detail.append(gmButton(`Stage ${entity.active ? 'deactivation' : 'activation'} of ${entity.name}`,
+          () => stage('feature', entity.id, !entity.active)));
+      }
+      return detail;
+    };
+    const decisions = reviews.map(review => {
+      const { id, kind, actor } = review.intervention;
+      const row = label('li', `${kind} · ${actor} · ${review.status}`);
+      if (review.status === 'pending') {
+        const decide = approve => request(route('gm/reviews/' + id + '/' + approve), 'PUT');
+        row.append(' ', gmButton('Approve', () => decide(true)), ' ', gmButton('Decline', () => decide(false)));
+      }
+      return row;
+    });
+    const reviewList = label('ul', '');
+    reviewList.append(...decisions);
+    const log = label('ol', '');
+    log.append(...history.map(entry => label('li', `${entry.place} · ${entry.event}`)));
+    $('dossier').replaceChildren(label('h3', 'Players'), ...players.map(populate), label('h3', 'Interventions'), reviewList,
+      label('h3', 'Campaign history'), log);
   }
 
   function renderOrigin(origin, canPreview) {
@@ -115,7 +222,7 @@
     $('gm').hidden = !state.admin || !campaign;
     if (!campaign) return;
     if (state.admin) {
-      const profile = await request(route('personality'));
+      const [profile] = await Promise.all([request(route('personality')), loadDossier()]);
       if (campaign !== state.campaign) return;
       for (const [name, value] of Object.entries(profile)) $('profile').elements.namedItem(name).value = value;
     }
@@ -146,6 +253,8 @@
       $('action').value = '';
       const line = label('li', text);
       line.append(label('p', result.message));
+      for (const roll of result.rolls ?? [])
+        line.append(label('small', `${roll.purpose} · ${roll.dice.join(', ')} · total ${roll.total}${roll.target == null ? '' : ` vs ${roll.target}`}`));
       $('log').append(line);
       while ($('log').childElementCount > 30) $('log').firstElementChild.remove();
       await look();
@@ -205,6 +314,20 @@
     await request(route('facts'), 'PUT', data);
     status('GM fact recorded.');
   });
+  onForm('gm-control', async data => {
+    await request(route('gm/control'), 'PUT', { paused: !!data.paused, reviewVictories: !!data.reviewVictories,
+      directive: data.directive, rendezvous: data.rendezvous || null });
+    status('GM handoff saved.');
+  });
+  onForm('discord-link', async data => {
+    await request(route('discord/members/' + encodeURIComponent(data.actor.trim()) + '/' + data.id), 'PUT');
+    status('Discord membership linked.');
+  });
+  onForm('discord-channel', async data => {
+    await request(route('discord/channel/' + data.id), 'PUT');
+    status('Discord announcement channel saved.');
+  });
+  $('refresh-dossier').addEventListener('click', () => loadDossier().catch(report));
   $('look').addEventListener('click', () => look().catch(report));
   $('origin-accept').addEventListener('click', async () => {
     if (!state.origin) return;

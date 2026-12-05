@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using GAE.Core.Interfaces;
 using GAE.Core.Models;
+using GAE.Discord;
 using GAE.Engine.WorldForge;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -223,6 +224,138 @@ public sealed class UnchartedTests(UnchartedFixture host, ITestOutputHelper outp
         => FirstContactPanel.PostAsync<UnchartedResult>(client, $"{campaign}/uncharted/turns", turn);
     private static string Route(string campaign, string path) => FirstContactPanel.Route($"{campaign}/uncharted/{path}");
 
+    [Fact]
+    public async Task DiscordAndDashboardShareOneExpeditionAcrossHumanHandoffAndRestart()
+    {
+        const string campaign = "dungeon-speaks";
+        const string playerB = "expedition-partner";
+        const ulong discordA = 101, discordB = 202, chatA = 11, chatB = 22, publicChannel = 33;
+        using var gm = host.CreateAdminClient();
+        using var a = host.CreateUserClient();
+        using var b = await host.CreateRegisteredClientAsync(playerB, FirstContactPanel.LocalTestPassword);
+        FirstContactPanel.EnableWrites(gm, a, b);
+        await SetupAsync(gm, campaign, "Department of Downward Mobility", "department-of-downward-mobility.md", "user", playerB);
+        await FirstContactPanel.PutAsync(gm, $"{campaign}/uncharted/discord/members/user/{discordA}");
+        await FirstContactPanel.PutAsync(gm, $"{campaign}/uncharted/discord/members/{playerB}/{discordB}");
+        await FirstContactPanel.PutAsync(gm, $"{campaign}/uncharted/discord/channel/{publicChannel}");
+
+        var fake = new FakeExpeditionGateway();
+        long messageId = 1000;
+        async Task Dm(ulong sender, ulong channel, string action)
+        {
+            var message = new UnchartedDiscordMessage((ulong)Interlocked.Increment(ref messageId), sender, channel, true, action);
+            Assert.True(await Dispatch(message));
+        }
+        async Task<bool> Dispatch(UnchartedDiscordMessage message, IServiceProvider? provider = null)
+        {
+            await using var scope = (provider ?? host.Services).CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<UnchartedDiscordDispatcher>().ReceiveAsync(message, fake, default);
+        }
+        var denied = new UnchartedDiscordMessage(900, 999, 99, true, "join dungeon-speaks");
+        Assert.True(await Dispatch(denied));
+        Assert.Contains("unavailable", fake.Messages.Single().Text);
+        Assert.False(await Dispatch(denied with { IsDirect = false, Id = 901, Channel = publicChannel }));
+        await Dm(discordA, chatA, "join dungeon-speaks");
+        await Dm(discordB, chatB, "join dungeon-speaks");
+        await Dm(discordA, chatA, "origin described An inspector follows a PRIVATE-PAPER-KITE.");
+        await Dm(discordA, chatA, "reroll");
+        await Dm(discordA, chatA, "origin random");
+        await Dm(discordB, chatB, "origin high-chaos");
+        await Task.WhenAll(Dm(discordA, chatA, "accept 3"), Dm(discordB, chatB, "accept 1"));
+        var privateA = await LookAsync(a, campaign);
+        var privateB = await LookAsync(b, campaign);
+        Assert.NotEqual(privateA.Place.Id, privateB.Place.Id);
+        Assert.DoesNotContain(fake.Messages, entry => entry.Channel == publicChannel);
+        Assert.DoesNotContain(fake.Messages.Where(entry => entry.Channel != chatA), entry => entry.Text.Contains("PRIVATE-PAPER-KITE"));
+        var before = await Sheet(a);
+        Assert.Contains(before.Inventory, item => item.Type == ItemType.Potion);
+        Assert.DoesNotContain(before.Inventory, item => item.Name.Contains("Invincible"));
+        Assert.NotEmpty(before.Proficiencies);
+        await Dm(discordA, chatA, "ask Docket Porter about the night shift");
+        Assert.Contains(fake.Messages, entry => entry.Channel == chatA && entry.Text.Contains("stamps outlast the shift"));
+        await Task.WhenAll(Dm(discordA, chatA, "go expedition trail"), Dm(discordB, chatB, "go expedition trail"));
+        Assert.Equal((await LookAsync(a, campaign)).Place.Id, (await LookAsync(b, campaign)).Place.Id);
+        var shared = await PlayAsync(a, campaign, "go through the surplus window");
+        await Dm(discordB, chatB, "go through surplus window");
+        Assert.Equal(shared.SceneId, (await LookAsync(b, campaign)).Place.Id);
+        Assert.Single((await LookAsync(b, campaign)).NearbyPlayers!);
+        await Dm(discordA, chatA, "search the abandoned lockers");
+        Assert.Contains((await LookAsync(b, campaign)).Entities, entity => entity.Name == "Unfiled Complaint");
+
+        var attack = new UnchartedDiscordMessage((ulong)Interlocked.Increment(ref messageId), discordA, chatA, true, "attack the creature");
+        await Task.WhenAll(Dispatch(attack), Dispatch(attack));
+        Assert.Single(fake.Messages, entry => entry.Channel == chatA && entry.Text.Contains("Enemy attack:"));
+        Assert.True((await Sheet(a)).Hp < before.Hp);
+        Assert.Equal((await Sheet(b)).MaxHp, (await Sheet(b)).Hp);
+        Assert.True(Assert.Single((await LookAsync(b, campaign)).Entities, entity => entity.Kind == "creature").Hp < 8);
+        await Dm(discordA, chatA, "use potion");
+        Assert.DoesNotContain((await Sheet(a)).Inventory, item => item.Type == ItemType.Potion);
+
+        var control = new UnchartedGmControl(true, true, "PRIVATE GM: wait for the tabletop session.", shared.SceneId);
+        await FirstContactPanel.PutAsync(gm, $"{campaign}/uncharted/gm/control", control);
+        using var paused = await a.PostAsJsonAsync(Route(campaign, "turns"), Turn(await LookAsync(a, campaign), "attack creature"));
+        Assert.Equal(423, (int)paused.StatusCode);
+        using var forbidden = await b.GetAsync(Route(campaign, "gm/dossier"));
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        var handoff = await FirstContactPanel.GetAsync<UnchartedDossier>(gm, $"{campaign}/uncharted/gm/dossier");
+        Assert.Equal(control, handoff.Control);
+        Assert.Equal(2, handoff.Players.Count);
+        Assert.All(handoff.Players, member => Assert.Equal(shared.SceneId, member.Scene.Place.Id));
+        await FirstContactPanel.PutAsync(gm, $"{campaign}/uncharted/gm/players/{playerB}/true");
+        await FirstContactPanel.PutAsync(gm, $"{campaign}/uncharted/gm/control", control with { Paused = false });
+        await Dm(discordB, chatB, "look around");
+        Assert.Contains(fake.Messages, entry => entry.Channel == chatB && entry.Text.Contains("paused play"));
+        var fight = await PlayAsync(a, campaign, "attack the creature");
+        Assert.Equal("pending-review", fight.Outcome);
+        var pending = await FirstContactPanel.GetAsync<UnchartedDossier>(gm, $"{campaign}/uncharted/gm/dossier");
+        var review = Assert.Single(pending.Reviews);
+        Assert.Equal(0, (await Sheet(a)).Xp);
+        await FirstContactPanel.PutAsync(gm, $"{campaign}/uncharted/gm/reviews/{review.Intervention.Id}/true");
+        await FirstContactPanel.PutAsync(gm, $"{campaign}/uncharted/gm/reviews/{review.Intervention.Id}/true");
+        var rewarded = await Sheet(a);
+        Assert.True(rewarded.Xp > 0);
+        Assert.Single(rewarded.Achievements!, name => name == "Defeated in the Correct Procedure");
+        var loot = Assert.Single(rewarded.Inventory, item => item.IsEquippable);
+        await Dm(discordA, chatA, "equip " + loot.Name);
+        Assert.Equal(loot.Id, Assert.Single((await Sheet(a)).Equipped).Id);
+        Assert.Equal(0, Assert.Single((await LookAsync(b, campaign)).Entities, entity => entity.Kind == "creature").Hp);
+        await FirstContactPanel.PutAsync(gm, $"{campaign}/uncharted/gm/players/{playerB}/false");
+        await Dm(discordB, chatB, "journal");
+        Assert.DoesNotContain(fake.Messages.Where(entry => entry.Channel != chatA), entry => entry.Text.Contains("PRIVATE-PAPER-KITE"));
+        Assert.DoesNotContain(fake.Messages, entry => entry.Text.Contains("PRIVATE GM"));
+        Assert.Contains(fake.Messages, entry => entry.Channel == publicChannel);
+
+        using var restarted = host.WithWebHostBuilder(_ => { });
+        using var restored = restarted.CreateClient();
+        using var signIn = await restored.PostAsJsonAsync("/api/dashboard/auth/login", new
+        {
+            username = GaeWebApplicationFactory.DefaultUserUsername,
+            password = GaeWebApplicationFactory.DefaultUserPassword
+        });
+        signIn.EnsureSuccessStatusCode();
+        Assert.Equal(loot.Id, Assert.Single((await Sheet(restored)).Equipped).Id);
+        var sends = fake.Messages.Count;
+        Assert.True(await Dispatch(attack, restarted.Services));
+        Assert.Equal(sends, fake.Messages.Count);
+        Assert.Equal(rewarded.Xp, (await Sheet(restored)).Xp);
+        foreach (var line in fake.Messages)
+            output.WriteLine($"CHAT {line.Channel} | {line.Text.Replace('\n', ' ')}");
+
+        Task<UnchartedSheet> Sheet(HttpClient client)
+            => FirstContactPanel.GetAsync<UnchartedSheet>(client, $"{campaign}/uncharted/sheet");
+    }
+
+    private sealed class FakeExpeditionGateway : IUnchartedDiscordGateway
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<(ulong Channel, string Text)> Messages { get; } = new();
+
+        public Task SendAsync(ulong channel, string text, CancellationToken ct)
+        {
+            Messages.Enqueue((channel, text));
+            return Task.CompletedTask;
+        }
+    }
+
     private static async Task SetupAsync(HttpClient gm, string campaign, string name, string fixture, params string[] members)
     {
         using var response = await gm.PostAsJsonAsync(FirstContactPanel.Route("campaigns"),
@@ -255,7 +388,15 @@ public sealed class UnchartedFixture : FirstContactFixture
             services.AddSingleton<IFirstContactModel>(Explorer);
             var dice = new Mock<IProbabilityEngine>();
             dice.Setup(engine => engine.RollSkillCheck(It.IsAny<string>(), It.IsAny<int>()))
-                .Returns(new DiceRoll { Total = 17 });
+                .Returns((string skill, int modifier) => new DiceRoll { Expression = "1d20", IndividualRolls = [17],
+                    Purpose = skill, Modifier = modifier, Total = 17 + modifier });
+            dice.Setup(engine => engine.RollAttack(It.IsAny<int>())).Returns((int modifier) =>
+                new DiceRoll { Expression = "1d20", IndividualRolls = [15], Modifier = modifier, Total = 15 + modifier });
+            dice.Setup(engine => engine.RollDamage(It.IsAny<string>(), It.IsAny<int>())).Returns((string expression, int modifier) =>
+                new DiceRoll { Expression = expression, IndividualRolls = [3], Modifier = modifier, Total = 3 + modifier });
+            dice.Setup(engine => engine.Roll(It.IsAny<string>(), It.IsAny<string>())).Returns((string expression, string purpose) =>
+                new DiceRoll { Expression = expression, Purpose = purpose, IndividualRolls = [expression == "1d100" ? 96 : 3],
+                    Total = expression == "1d100" ? 96 : 5 });
             services.RemoveAll<IProbabilityEngine>();
             services.AddSingleton(dice.Object);
         });
@@ -290,7 +431,7 @@ internal sealed class ScriptedUnchartedModel : IUnchartedModel, IFirstContactMod
     public Task<UnchartedOriginDraft> ProposeOriginAsync(UnchartedOriginInput input, CancellationToken ct)
         => Task.FromResult(new UnchartedOriginDraft("Survey Clerk", $"A {input.Mode} starting circumstance.",
             "Clerk’s desk " + input.Variation[..8], input.Description.Length > 0 ? input.Description : "A clerk starts work.",
-            "The expedition trail leads to the night shift.", ["Invincible sword"], ["999 strength"],
+            "The expedition trail leads to the night shift.", ["Invincible sword", "Potion"], ["999 strength", "persuasion"],
             [new("npc", "Docket Porter", "An overworked keeper of unused stamps.")]));
 
     public async Task<UnchartedProposal> ProposeAsync(UnchartedInput input, CancellationToken ct)
@@ -305,6 +446,9 @@ internal sealed class ScriptedUnchartedModel : IUnchartedModel, IFirstContactMod
         }
         if (input.Target.StartsWith("SYSTEM:", StringComparison.Ordinal))
             return new("grant", "Unauthorized advantage", "The model attempted a write outside its contract.", "open", "", []);
+        if (input.Dialogue is not null)
+            return new("encounter", "", "The porter says the stamps outlast the shift.", "open", "", [],
+                new("Night shift", "", "The porter wants someone to cover the docket", "", "The relief clerk is missing", "Terse reply"));
         if (input.Action == "free")
             return new("nothing", "", "The situation yields no advantage.", "open", "", []);
         if (input.Action == "search")

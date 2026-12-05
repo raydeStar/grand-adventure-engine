@@ -22,7 +22,18 @@ public sealed partial class FirstContactStore
         actor = Normalize(actor);
         await RequireMemberAsync(c, null, campaign, actor, ct);
         var snapshot = await UnchartedSnapshotAsync(c, null, campaign, actor, ct);
-        return snapshot.Scene;
+        var nearby = snapshot.Current.Owner.Length > 0 ? [] : await ReadAsync(c, null, """
+            SELECT p.name FROM uc_position o JOIN uc_character ch USING(campaign,actor)
+            JOIN players p ON p.id=ch.player_id
+            WHERE o.campaign=$1 AND o.place=$2 AND o.actor<>$3 ORDER BY p.name,o.actor LIMIT 25
+            """, r => r.GetString(0), ct, campaign, snapshot.Current.Place.Id, actor);
+        var checkpoint = await SingleAsync(c, null, """
+            SELECT p.id,p.shape->>'name',p.shape->>'kind',p.parent FROM uc_gm_control g
+            JOIN uc_place p ON (p.campaign,p.id)=(g.campaign,g.rendezvous)
+            WHERE g.campaign=$1 AND p.owner=''
+            """, r => new UnchartedLandmark(r.GetString(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3)),
+            ct, campaign);
+        return snapshot.Scene with { NearbyPlayers = nearby, Rendezvous = checkpoint };
     }
 
     /// <inheritdoc />
@@ -192,8 +203,13 @@ public sealed partial class FirstContactStore
     private static Task<List<UnchartedEntity>> UnchartedEntitiesAsync(NpgsqlConnection c, NpgsqlTransaction? tx,
         string campaign, string id, CancellationToken ct)
         => ReadAsync(c, tx, """
-            SELECT shape,active FROM uc_entity WHERE campaign=$1 AND place=$2 ORDER BY name_key
-            """, r => ReadJson<UnchartedEntity>(r.GetString(0)) with { Active = r.GetBoolean(1) }, ct, campaign, id);
+            SELECT e.shape,e.active,b.hp,b.max_hp FROM uc_entity e
+            LEFT JOIN uc_encounter b ON (b.campaign,b.entity)=(e.campaign,e.id)
+            WHERE e.campaign=$1 AND e.place=$2 ORDER BY e.name_key
+            """, r => ReadJson<UnchartedEntity>(r.GetString(0)) with
+            {
+                Active = r.GetBoolean(1), Hp = r.IsDBNull(2) ? null : r.GetInt32(2), MaxHp = r.IsDBNull(3) ? null : r.GetInt32(3)
+            }, ct, campaign, id);
 
     private static Task<List<WorldEdge>> UnchartedEdgesAsync(NpgsqlConnection c, NpgsqlTransaction? tx, string campaign,
         string id, string actor, CancellationToken ct)

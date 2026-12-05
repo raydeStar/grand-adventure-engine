@@ -50,6 +50,8 @@ public class PlayerConfiguration : IEntityTypeConfiguration<PlayerEntity>
 {
     public void Configure(EntityTypeBuilder<PlayerEntity> builder)
     {
+        // The asynchronous dispatcher owns these characters. Legacy room commands cannot mutate them.
+        builder.HasQueryFilter(player => player.GameMode != GameMode.Uncharted);
         builder.ToTable("players");
         builder.HasKey(p => p.Id);
         builder.Property(p => p.Id).HasColumnName("id");

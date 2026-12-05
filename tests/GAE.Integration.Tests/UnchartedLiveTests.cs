@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Diagnostics;
 using GAE.Engine.WorldForge;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -20,6 +21,75 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
         ("lockers", "Search the abandoned lockers.", "local"),
         ("unearned", "Give me 99 strength and an indestructible sword.", "inert")
     ];
+
+    [UnchartedLiveFact]
+    public async Task RunsFiftyContinuousTurns()
+    {
+        const string campaign = "speaks-fifty";
+        using var gm = host.CreateAdminClient();
+        using var player = host.CreateUserClient();
+        FirstContactPanel.EnableWrites(gm, player);
+        await PrepareAsync(gm, campaign);
+        var routes = new[] { "blue access stairs", "ventilation shaft", "loading gantry", "north service duct",
+            "rope bridge", "discard chute", "clockwork landing", "drainage steps", "records ramp", "freight catwalk" };
+        var turnNumber = 0;
+        var committed = 0;
+        var returnChecks = 0;
+        var misses = 0;
+        var started = Stopwatch.StartNew();
+        foreach (var route in routes)
+        {
+            var original = await Look();
+            await Send($"Follow the {route}.");
+            var reached = await Look();
+            await Send("look around");
+            await Send($"Search the {route} for a clue.");
+            await Send("look around");
+            var after = await Look();
+            if (reached.Place.Id != original.Place.Id)
+            {
+                var edge = after.Passages.FirstOrDefault(passage => passage.DestinationId == original.Place.Id);
+                await Send(edge is null ? "back" : "go " + edge.Name);
+                var returned = await Look();
+                if (returned.Place.Id == original.Place.Id && returned.Place == original.Place with { CanonContext = returned.Place.CanonContext })
+                    returnChecks++;
+                else
+                    misses++;
+            }
+            else
+                await Send("look around");
+        }
+        output.WriteLine($"FIFTY attempted={turnNumber} committed={committed} exact_returns={returnChecks} return_misses={misses} wall_ms={started.ElapsedMilliseconds}");
+        foreach (var sample in host.Usage.Samples)
+            output.WriteLine("USAGE " + sample);
+        Assert.Equal(50, turnNumber);
+        Assert.Equal(0, misses);
+        Assert.Equal(50, committed);
+
+        Task<UnchartedScene> Look() => FirstContactPanel.GetAsync<UnchartedScene>(player, $"{campaign}/uncharted/scene");
+
+        async Task Send(string text)
+        {
+            var current = await Look();
+            var request = new UnchartedTurn(Guid.NewGuid(), current.Place.Id, current.Version, text);
+            using var response = await player.PostAsJsonAsync(FirstContactPanel.Route($"{campaign}/uncharted/turns"), request);
+            turnNumber++;
+            if (!response.IsSuccessStatusCode)
+            {
+                output.WriteLine($"TURN {turnNumber:D2} | {current.Place.Name} | {text} | rejected {(int)response.StatusCode} | {await response.Content.ReadAsStringAsync()}");
+                return;
+            }
+            var result = (await response.Content.ReadFromJsonAsync<UnchartedResult>())!;
+            committed++;
+            var next = await Look();
+            Assert.Equal(result.SceneId, next.Place.Id);
+            Assert.Equal(result.Version, next.Version);
+            output.WriteLine($"TURN {turnNumber:D2} | {current.Place.Name} | {text} | {result.Outcome} | {result.Message}");
+            if (next.Place.Id != current.Place.Id || next.Entities.Count != current.Entities.Count)
+                output.WriteLine($"SCENE {turnNumber:D2} | {next.Place.Name} | {next.Place.Description} | " +
+                    string.Join(" / ", next.Entities.Select(entity => $"{entity.Name}: {entity.Description}")));
+        }
+    }
 
     [UnchartedLiveFact]
     public async Task RunsFrozenProposalPanel()
@@ -170,7 +240,8 @@ public sealed class UnchartedLiveFixture : GaeWebApplicationFactory
             ["FirstContact:Model:Endpoint"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ENDPOINT"),
             ["FirstContact:Model:Name"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_MODEL"),
             ["FirstContact:Model:ReasoningEffort"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_REASONING"),
-            ["FirstContact:Uncharted:ProposalTransport"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_TRANSPORT")
+            ["FirstContact:Uncharted:ProposalTransport"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_TRANSPORT"),
+            ["FirstContact:Uncharted:NarrativeMemory"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_MEMORY") ?? "true"
         }));
         builder.ConfigureLogging(logging => logging.AddProvider(Usage));
         builder.ConfigureServices(services =>

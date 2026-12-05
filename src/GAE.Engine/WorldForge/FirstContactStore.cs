@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using GAE.Core.Interfaces;
+using GAE.Core.Registry;
 using GAE.Engine.Configuration;
 using GAE.Engine.Data;
 using Microsoft.EntityFrameworkCore;
@@ -11,7 +12,7 @@ namespace GAE.Engine.WorldForge;
 /// <summary>Owns First Contact evidence and the concurrent shared scene in the existing PostgreSQL database.</summary>
 public sealed partial class FirstContactStore(
     IDbContextFactory<GaeDbContext> factory, IFirstContactModel model, IUnchartedModel uncharted,
-    IProbabilityEngine dice, GameRulesConfig rules)
+    IProbabilityEngine dice, GameRulesConfig rules, IContentRegistryService registry)
     : IUnchartedGameMaster
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -180,13 +181,17 @@ public sealed partial class FirstContactStore(
         if (kind == "player")
             await RequireMemberAsync(connection, tx, campaign, principal, ct);
         else if (await SingleAsync(connection, tx,
-            "SELECT id FROM fc_location WHERE campaign=$1 AND scene->>'npcId'=$2 LIMIT 1",
+            """
+            SELECT id FROM fc_location WHERE campaign=$1 AND scene->>'npcId'=$2
+            UNION ALL SELECT id FROM uc_entity WHERE campaign=$1 AND id=$2 AND shape->>'kind'='npc' LIMIT 1
+            """,
             r => r.GetString(0), ct, campaign, principal) is null)
             throw Missing("This NPC has not been generated.");
         var sql = granted
             ? "INSERT INTO fc_grant(campaign,source,kind,subject) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING"
             : "DELETE FROM fc_grant WHERE campaign=$1 AND source=$2 AND kind=$3 AND subject=$4";
         await WriteAsync(connection, tx, sql, ct, campaign, source, kind, principal);
+        await AdvanceCanonAsync(connection, tx, campaign, ct);
         await tx.CommitAsync(ct);
     }
 
