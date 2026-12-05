@@ -231,7 +231,10 @@ builder.Services.AddSignalR();
 builder.Services.AddControllers();
 builder.Services.AddScoped<FirstContactGate>();
 builder.Services.AddScoped<FirstContactStore>();
+builder.Services.AddScoped<IUnchartedGameMaster>(sp => sp.GetRequiredService<FirstContactStore>());
 builder.Services.AddHttpClient<IFirstContactModel, FirstContactModel>(client => client.Timeout = TimeSpan.FromSeconds(60))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient<IUnchartedModel, FirstContactModel>(client => client.Timeout = TimeSpan.FromSeconds(60))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<IWorldContext, WorldContext>();
 builder.Services.AddSingleton<IGameEventBroadcaster, SignalRGameEventBroadcaster>();

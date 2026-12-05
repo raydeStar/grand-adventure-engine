@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Uncharted Territory | Grand Adventure Engine</title>
+  <link rel="stylesheet" href="css/first-contact.css?v=1">
+  <script src="js/uncharted.js?v=2" defer></script>
+</head>
+<body>
+  <header>
+    <a href="first-contact.html">First Contact</a>
+    <h1>Uncharted Territory</h1>
+    <p id="status" role="status">Opening the expedition log…</p>
+  </header>
+  <main id="expedition" hidden>
+    <label>Campaign <select id="campaign"></select></label>
+    <details id="origin" hidden>
+      <summary>Generative Origins</summary>
+      <form id="origin-form">
+        <label>Starting mode <select name="mode">
+          <option value="described">Describe your origin</option>
+          <option value="random">Random origin</option>
+          <option value="high-chaos">High-chaos origin</option>
+        </select></label>
+        <label>Describe or revise your character and circumstances <textarea name="description" maxlength="500"></textarea></label>
+        <button id="origin-preview">Preview origin</button>
+      </form>
+      <article id="origin-draft"></article>
+      <button id="origin-accept" type="button" hidden>Accept and begin</button>
+    </details>
+    <section id="play" hidden>
+      <h2 id="place">Expedition</h2>
+      <p id="description"></p>
+      <form id="turn">
+        <label>Your action <input id="action" name="action" autocomplete="off" required maxlength="420" placeholder="Follow the ventilation shaft"></label>
+        <button>Act</button>
+        <button type="button" id="look">Look</button>
+      </form>
+      <ol id="log" aria-live="polite"></ol>
+      <div id="routes"></div>
+      <ul id="entities"></ul>
+      <details>
+        <summary>Recent activity here</summary>
+        <ul id="history"></ul>
+      </details>
+    </section>
+    <section id="archive" hidden>
+      <h2>Campaign knowledge</h2>
+      <form id="recall">
+        <label>Search the archive <input name="query" type="search" required maxlength="256"></label>
+        <button>Search</button>
+      </form>
+      <ul id="knowledge"></ul>
+    </section>
+    <details id="gm" hidden>
+      <summary>Campaign generation settings</summary>
+      <form id="profile">
+        <label>Humor <textarea name="humor" required maxlength="360"></textarea></label>
+        <label>Absurdity <textarea name="absurdity" required maxlength="360"></textarea></label>
+        <label>Danger <textarea name="danger" required maxlength="360"></textarea></label>
+        <label>Pacing <textarea name="pacing" required maxlength="360"></textarea></label>
+        <label>Surprise <textarea name="surprise" required maxlength="360"></textarea></label>
+        <label>Player agency <textarea name="agency" required maxlength="360"></textarea></label>
+        <label>Examples <textarea name="examples" required maxlength="360"></textarea></label>
+        <button>Save personality</button>
+      </form>
+      <form id="fact">
+        <label>Fact ID <input name="id" required maxlength="64"></label>
+        <label>Subject <input name="subject" required maxlength="100"></label>
+        <label>Property <input name="predicate" required maxlength="60"></label>
+        <label>Value <input name="value" required maxlength="180"></label>
+        <button>Record GM fact</button>
+      </form>
+    </details>
+  </main>
+</body>
+</html>

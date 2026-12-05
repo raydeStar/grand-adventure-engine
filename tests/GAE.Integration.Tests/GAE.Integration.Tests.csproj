@@ -24,6 +24,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <None Update="Fixtures\FirstContact\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures\Uncharted\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

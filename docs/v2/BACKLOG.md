@@ -10,4 +10,22 @@
 | 5 | First playable shared campaign | Starting from the original note, two players discover places, talk to a generated NPC, alter a shared fixture and observe the change after reload. GM intervention and pause/resume are verified. |
 | 6 | Evidence compilation and editable encyclopedia | Structured extraction yields cited claims and relationships. Review deduplication, contradictions, corrections and raw-to-approved provenance. Compile reviewed mechanical rules separately. |
 | 7 | Hybrid retrieval and more source adapters | Establish a lexical baseline on original queries, then evaluate each semantic, PDF, EPUB or wiki addition against relevance, spoiler, cost and operational gates. |
-| 8 | Dungeon Crawler Carl pilot | Authorized source material and independently reviewed mechanics are available. A campaign package uses the existing system-agnostic contracts and passes the vertical-slice and spoiler gates. |
+| 8 | [Uncharted Territory](UNCHARTED.md) | Players can discover and revisit source-absent locations, share environmental changes, and use constrained actions with persistent consequences. The pilot explicitly tests the world-state and spoiler gates. |
+| 9 | [Generative Origins](#generative-origins) | Players can describe, randomize, or request a high-chaos origin, revise it before acceptance, and play from a persistent starting scene. Private introductions can converge into the shared campaign. Integrate starting benefits with standard characters as the rules bridge lands. |
+| 10 | Dungeon Crawler Carl pilot | Authorized source material and independently reviewed mechanics are available. The first personality-driven campaign package uses the system-agnostic Origins route and passes the vertical-slice and spoiler gates. |
+
+## Generative Origins
+
+Give players three onboarding options.
+
+- **Describe your origin** lets players describe their character and starting circumstances in their own words.
+- **Random origin** generates a character and opening situation that fit the campaign.
+- **High-chaos origin** emphasizes the setting's distinctive humor and absurdity within the same mechanical limits as the other options.
+
+All three modes use the campaign's knowledge base, personality profile, current timeline, and ruleset. Generate and persist a draft with the character's background, starting circumstances and location, plausible possessions, relevant proficiencies, nearby NPCs and objects, and potential narrative hooks. Apply the campaign's knowledge permissions to origin previews and introductory play.
+
+Players can revise or reroll a draft before committing it. The engine validates all mechanical benefits against the campaign ruleset, including starting gear, proficiencies, resources, and any other advantages implied by the background. Show the validated result before acceptance. Accepting an origin records it once as campaign history, establishes the character's starting state, and opens the scene for interactive play.
+
+Support private introductory adventures that converge into persistent shared locations. Preserve each character's identity, possessions, and committed consequences on arrival. Apply the campaign's visibility rules to private history and discoveries, and validate any change to shared state at the point of convergence.
+
+Verify all three onboarding modes, revision and reroll without changes to committed state, rejection of invalid starting benefits, and two private introductions that reach the same shared location. Exercise the core flow in an original setting. Dungeon Crawler Carl is the first personality-driven implementation through a campaign profile. The core engine takes setting, voice, timeline, and rules as inputs.

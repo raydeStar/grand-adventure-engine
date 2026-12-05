@@ -1,7 +1,9 @@
 param(
-    [Parameter(Mandatory)] [string] $ModelName,
+    [string] $ModelName,
     [string] $ModelEndpoint = 'http://127.0.0.1:1235/v1/chat/completions',
-    [string] $ReasoningEffort = ''
+    [string] $ReasoningEffort = '',
+    [switch] $Uncharted,
+    [switch] $Scripted
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,6 +14,7 @@ $appFolder = Join-Path $root 'src/GAE.Dashboard.Api'
 $appDll = Join-Path $appFolder 'bin/Debug/net10.0/GAE.Dashboard.Api.dll'
 $dbPassword = [guid]::NewGuid().ToString('N')
 $app = $null
+$demoProvider = $null
 $dbStarted = $false
 $browserVariables = @{}
 
@@ -46,10 +49,13 @@ function Start-DemoDashboard([string] $Phase) {
 }
 
 function Invoke-DemoBrowser([string] $Scenario, [string] $Phase) {
-    & npm.cmd run test:e2e:safe -- browser-tests/first-contact.spec.js --project desktop-chromium --grep $Scenario --output (Join-Path $scratch $Phase)
-    if ($LASTEXITCODE) { throw "First Contact scenario failed. See the logs at $scratch." }
+    $spec = if ($Uncharted) { 'browser-tests/uncharted.spec.js' } else { 'browser-tests/first-contact.spec.js' }
+    & npm.cmd run test:e2e:safe -- $spec --project desktop-chromium --grep $Scenario --output (Join-Path $scratch $Phase)
+    if ($LASTEXITCODE) { throw "Browser scenario failed. See the logs at $scratch." }
 }
 
+if ($Scripted -and !$Uncharted) { throw 'The scripted provider is for the Uncharted demonstration.' }
+if (!$Scripted -and !$ModelName) { throw 'Specify -ModelName for a live model.' }
 New-Item -ItemType Directory -Path $scratch | Out-Null
 Push-Location $root
 try {
@@ -66,6 +72,21 @@ try {
     }
     if ($LASTEXITCODE) { throw 'Disposable PostgreSQL did not accept TCP connections.' }
     $baseUrl = "http://127.0.0.1:$(Get-LoopbackPort)"
+    if ($Scripted) {
+        $providerPort = Get-LoopbackPort
+        $providerFile = Join-Path $PSScriptRoot 'uncharted-demo-provider.mjs'
+        $launchProvider = @{
+            FilePath = (Get-Command node).Source
+            ArgumentList = ('"{0}" {1}' -f $providerFile, $providerPort)
+            PassThru = $true
+            WindowStyle = 'Hidden'
+            RedirectStandardOutput = Join-Path $scratch 'scripted-model.log'
+            RedirectStandardError = Join-Path $scratch 'scripted-model-error.log'
+        }
+        $demoProvider = Start-Process @launchProvider
+        $ModelName = 'original-scripted-corpus'
+        $ModelEndpoint = "http://127.0.0.1:$providerPort/v1/chat/completions"
+    }
     $adminPassword = [guid]::NewGuid().ToString('N')
     $appVariables = @{
         ASPNETCORE_URLS = $baseUrl
@@ -76,6 +97,7 @@ try {
         'FirstContact__Model__Endpoint' = $ModelEndpoint
         'FirstContact__Model__Name' = $ModelName
         'FirstContact__Model__ReasoningEffort' = $ReasoningEffort
+        'FirstContact__Uncharted__Enabled' = $Uncharted.ToString().ToLowerInvariant()
         'DashboardAuth__Admin__Username' = 'demo-admin'
         'DashboardAuth__Admin__Password' = $adminPassword
         'DashboardAuth__User__Username' = 'demo-reader'
@@ -89,6 +111,8 @@ try {
     $browserOptions = @{
         PLAYWRIGHT_BASE_URL = $baseUrl
         GAE_FIRST_CONTACT_BROWSER = '1'
+        GAE_UNCHARTED_BROWSER = $Uncharted.ToString().ToLowerInvariant()
+        GAE_UNCHARTED_BROWSER_SCRIPTED = $Scripted.ToString().ToLowerInvariant()
         GAE_FIRST_CONTACT_BROWSER_PLAYER_PASSWORD = [guid]::NewGuid().ToString('N')
         GAE_DASHBOARD_ADMIN_USERNAME = 'demo-admin'
         GAE_DASHBOARD_ADMIN_PASSWORD = $adminPassword
@@ -99,13 +123,16 @@ try {
     }
     Write-Output "Demo artifacts are stored at $scratch"
     $app = Start-DemoDashboard 'first-contact'
-    Invoke-DemoBrowser 'imports.reviewed.evidence' 'browser-first'
+    $initial = if ($Uncharted) { 'plays.and.shares.an.uncharted.scene' } else { 'imports.reviewed.evidence' }
+    Invoke-DemoBrowser $initial 'browser-first'
     Stop-Process -Id $app.Id
     $app.WaitForExit()
     $app = Start-DemoDashboard 'restart'
-    Invoke-DemoBrowser 'recovers.the.same.scene' 'browser-restart'
+    $resumed = if ($Uncharted) { 'recovers.the.uncharted.scene' } else { 'recovers.the.same.scene' }
+    Invoke-DemoBrowser $resumed 'browser-restart'
 } finally {
     if ($null -ne $app -and !$app.HasExited) { Stop-Process -Id $app.Id }
+    if ($null -ne $demoProvider -and !$demoProvider.HasExited) { Stop-Process -Id $demoProvider.Id }
     if ($dbStarted) { docker stop $container | Out-Null }
     foreach ($key in $browserVariables.Keys) {
         [Environment]::SetEnvironmentVariable($key, $browserVariables[$key])

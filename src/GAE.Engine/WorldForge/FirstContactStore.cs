@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using GAE.Core.Interfaces;
+using GAE.Engine.Configuration;
 using GAE.Engine.Data;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -7,7 +9,10 @@ using Npgsql;
 namespace GAE.Engine.WorldForge;
 
 /// <summary>Owns First Contact evidence and the concurrent shared scene in the existing PostgreSQL database.</summary>
-public sealed partial class FirstContactStore(IDbContextFactory<GaeDbContext> factory, IFirstContactModel model)
+public sealed partial class FirstContactStore(
+    IDbContextFactory<GaeDbContext> factory, IFirstContactModel model, IUnchartedModel uncharted,
+    IProbabilityEngine dice, GameRulesConfig rules)
+    : IUnchartedGameMaster
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -99,7 +104,12 @@ public sealed partial class FirstContactStore(IDbContextFactory<GaeDbContext> fa
         if (current?.Visibility == "public" && request.Visibility != "public")
         {
             var used = await SingleAsync(connection, tx, """
-                SELECT id FROM fc_location WHERE campaign=$1 AND (scene->'sources') ? $2 LIMIT 1
+                SELECT id FROM fc_location WHERE campaign=$1 AND (scene->'sources') ? $2
+                UNION ALL
+                SELECT p.id FROM uc_place p WHERE p.campaign=$1 AND p.owner='' AND EXISTS (
+                    SELECT 1 FROM jsonb_array_elements(p.shape->'canonContext') AS a(citation)
+                    WHERE a.citation->>'sourceId'=$2)
+                LIMIT 1
                 """, r => r.GetString(0), ct, campaign, request.SourceId);
             if (used is not null)
                 throw Conflict("This public source grounds a shared location. Keep its access public for this campaign.");

@@ -111,7 +111,8 @@ public sealed class FirstContactGate(IConfiguration config) : IAsyncActionFilter
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         context.HttpContext.Response.Headers.CacheControl = "no-store";
-        if (!config.GetValue<bool>("FirstContact:Enabled"))
+        if (!config.GetValue<bool>("FirstContact:Enabled") ||
+            context.Controller is UnchartedController && !config.GetValue<bool>("FirstContact:Uncharted:Enabled"))
         {
             context.Result = new NotFoundResult();
             return;

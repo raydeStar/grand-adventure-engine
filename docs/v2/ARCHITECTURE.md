@@ -63,3 +63,4 @@ Start with typed contracts such as `InspectLocation`, `ResolveMove`, `ProposeDis
 
 See the [World Forge design](WORLD-FORGE.md), [migration sequence](MIGRATION-PLAN.md), and [evaluation plan](EVALUATION-PLAN.md).
 The [First Contact workspace](FIRST-CONTACT.md) implements the first shared exploration slice with its [decisions](FIRST-CONTACT-ADR.md) and [measured results](FIRST-CONTACT-EVAL.md).
+The [Uncharted Territory workspace](UNCHARTED.md) extends the campaign with original discoveries, a persistent graph, and private origins. Its [decisions and integration plan](UNCHARTED-ADR.md) and [evaluation](UNCHARTED-EVAL.md) describe the new route.

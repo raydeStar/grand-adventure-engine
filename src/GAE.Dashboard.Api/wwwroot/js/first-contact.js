@@ -169,6 +169,7 @@
 
   async function activateCampaign(id) {
     state.campaign = id;
+    $('uncharted-link').href = id ? 'uncharted.html?campaign=' + path(id) : 'uncharted.html';
     state.sources = [];
     $('play').hidden = $('knowledge').hidden = $('manage').hidden = !id;
     renderLocation(null);
@@ -230,5 +231,6 @@
   });
   $('look').addEventListener('click', () => look().catch(report));
   $('campaign').addEventListener('change', event => activateCampaign(event.target.value).catch(report));
+  void request('/uncharted/status').then(() => { $('uncharted-link').hidden = false; }).catch(() => {});
   void loadCampaigns().catch(report);
 })();
