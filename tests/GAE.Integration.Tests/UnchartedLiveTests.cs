@@ -596,7 +596,9 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
 
                 var followUp = await Look();
                 var clue = First(followUp, entity => entity.Kind == "object");
-                await Send("inspect consequence", clue is null ? "look" : "inspect " + clue.Name);
+                var fixture = entered ? First(followUp, entity => entity.Kind == "feature") : null;
+                var discoveryCommand = clue is not null ? "inspect " + clue.Name : fixture is not null ? "activate " + fixture.Name : "look";
+                await Send("inspect consequence", discoveryCommand);
                 var returnRoute = followUp.Passages.FirstOrDefault(item => !item.Blocked &&
                     item.DestinationId == (entered ? arrived.Place.Id : entryReturn.DestinationId));
                 if (returnRoute is null)
@@ -889,6 +891,7 @@ public sealed class UnchartedLiveFixture : GaeWebApplicationFactory
             ["FirstContact:Uncharted:GroundedDialogue"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE") ?? "false",
             ["FirstContact:Uncharted:EncounterDirector"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR") ?? "false",
             ["FirstContact:Uncharted:EncounterConsequences"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ENCOUNTER_CONSEQUENCES") ?? "false",
+            ["FirstContact:Uncharted:SidePassageDiscoveries"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_DESTINATION_DISCOVERIES") ?? "false",
             ["FirstContact:Uncharted:LocalExploration"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_LOCAL_EXPLORATION") ?? "false",
             ["FirstContact:Uncharted:OmitProposalExamples"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_OMIT_PROPOSAL_EXAMPLES") ?? "false",
             ["FirstContact:Uncharted:ConsequentialPassages"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CONSEQUENTIAL_PASSAGES") ?? "false",

@@ -247,6 +247,9 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
     public bool EncounterConsequencesEnabled => config.GetValue<bool>("FirstContact:Uncharted:EncounterConsequences");
 
     /// <inheritdoc />
+    public bool SidePassageDiscoveriesEnabled => config.GetValue<bool>("FirstContact:Uncharted:SidePassageDiscoveries");
+
+    /// <inheritdoc />
     public IReadOnlyList<string> EncounterPalette => config.GetValue<bool>("FirstContact:Uncharted:EncounterDirector")
         ? config.GetSection("FirstContact:Uncharted:EncounterPalette").Get<string[]>()
             ?? ["resident", "mechanism", "discovery", "quiet", "hazard"]
@@ -317,7 +320,7 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
         var focusedGate = input.EncounterFocus?.OffersControlledPassage == true;
         var offersGate = input.EncounterFocus is { PreferResolution: true } ? focusedGate : ConsequentialPassagesEnabled;
         var sidePassage = offersGate && input.AllowedOutcomes.Any(outcome => outcome is "location" or "sublocation" or "region")
-            ? AllowSidePassage(schema, focusedGate) : "";
+            ? AllowSidePassage(schema, focusedGate, focusedGate && SidePassageDiscoveriesEnabled) : "";
         var clue = ClueFollowUpsEnabled && input.KnownResidents is { Count: > 0 } residents
             ? AllowClue(schema, residents, input.EncounterFocus?.OffersArrivalClue == true) : "";
         if (input.RoomLead is { } roomLead)
@@ -364,16 +367,27 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
         }
     }
 
-    private static string AllowSidePassage(JsonNode schema, bool fromFocus)
+    private static string AllowSidePassage(JsonNode schema, bool fromFocus, bool withDiscovery)
     {
-        schema["properties"]!["sidePassage"] = JsonNode.Parse("""
+        var sideSchema = JsonNode.Parse("""
             {"type":["object","null"],"additionalProperties":false,
               "required":["name","gatekeeper","destination","description"],"properties":{
                 "name":{"type":"string","minLength":1,"maxLength":80},
                 "gatekeeper":{"type":"string","minLength":1,"maxLength":80},
                 "destination":{"type":"string","minLength":1,"maxLength":90},
                 "description":{"type":"string","minLength":1,"maxLength":600}}}
-            """);
+            """)!;
+        if (withDiscovery)
+        {
+            sideSchema["properties"]!["discovery"] = JsonNode.Parse("""
+                {"type":"object","additionalProperties":false,"required":["kind","name","description"],"properties":{
+                    "kind":{"type":"string","enum":["object","feature"]},
+                    "name":{"type":"string","minLength":1,"maxLength":80},
+                    "description":{"type":"string","minLength":1,"maxLength":260}}}
+                """);
+            sideSchema["required"]!.AsArray().Add("discovery");
+        }
+        schema["properties"]!["sidePassage"] = sideSchema;
         schema["required"]!.AsArray().Add("sidePassage");
         if (fromFocus)
             return """
@@ -384,7 +398,7 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
                 entities. A feature opens the way when operated, a resident can grant local permission, and a creature bars only the
                 optional route until defeated. The description can show the obstacle and why it matters. The explorer decides whether
                 to act. Use null for an existing connection, an obstacle, nothing, or a room where the optional fork would not fit.
-                """;
+                """ + (withDiscovery ? SideDestinationPrompt : "");
         return """
 
             If a travel request seeks access to a gated place, place the explorer on the near side of the barrier when that
@@ -396,6 +410,15 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
             and exploring it to the player. Use null when there is no relevant side entrance or no new location.
             """;
     }
+
+    private const string SideDestinationPrompt = """
+
+        The sidePassage description depicts the far side as the explorer sees it after entering. Leave the controller and its
+        demands in the approach. Place one new discovery in the far room and give the explorer a concrete reason to engage with
+        it. Describe a tangible finding the player can inspect, or a fixture with a visible purpose the player can operate.
+        Tie it to the route or eligible setting evidence. Use a different purpose from the entrance. Only the discovery field
+        places the entity in the far room. Leave any action or result to the player and the existing rules.
+        """;
 
     private static string AllowClue(JsonNode schema, IReadOnlyList<UnchartedKnownResident> residents, bool forArrival)
     {

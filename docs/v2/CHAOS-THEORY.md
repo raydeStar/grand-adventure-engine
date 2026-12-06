@@ -786,3 +786,48 @@ The candidate used 61 calls versus 82 for the control, with 24% fewer input toke
 The office gained a time-clock archive and a clue linking a reserved place setting to an established resident. The tea trolley joke still reappeared at three separate locations. At sea, the gauge keeper and the shore crab offered genuinely different decisions, while several fresh scenes repeated old survey marks and repairs. Even after successful traversal, some side destinations described who controlled the entrance and left the explorer with only a look command. Repetition avoidance improved to 3/5 in both settings and missed the 4/5 target. Keep the feature opt-in.
 
 The raw reports are `chaos-luna-encounter-consequences-long-control-1.trx` and `chaos-luna-encounter-consequences-long-candidate-1.trx`. The review packet contains four anonymous transcripts with 64 planned turns each at `TestResults/chaos-luna-encounter-consequence-blind/transcripts`. The local review key is separate. The ratings reflect assistant review and the packet is ready for human review.
+
+### Discoveries behind optional passages
+
+Start from `084b763` with encounter consequences on in both arms. The last benchmark produced four successful optional visits. Each destination could be reached and left, but none contained a playable entity. A related entrance, return route and paragraph of scenery can make a location navigable. Test whether one grounded object to inspect or one shared fixture to operate makes the visit itself consequential. Plan the destination and its discovery in the same model call as the approach. Describe the far side after entry. The game's ordinary commands control the discovery, and it becomes visible on arrival.
+
+Use the four already public controlled approaches from the short panel. Freeze the route, director focus, gate rolls, dialogue policy, approved evidence and provider. Compare Luna via Codex OAuth at `xhigh` with only the destination discovery contract toggled. The four approaches cover the office and maritime settings and all three controllers. Score a destination only if the player can resolve the original controller, enter, use the discovery, leave and find the same state after re-entry with no additional model call. Check that the discovery is absent before entry, the action fits the scene, and the proposal invents no rule or benefit.
+
+The old store inserts zero entities behind such an edge, so the matched control has a structural ceiling of zero on the discovery count even if its model proposals vary. The two prior screens reached all four controlled routes, and the long candidate reached four empty destinations. Replay the old contract twice under the updated measurement before running the proposal experiment. Expect at least three grounded interactions out of four in each of two matched pairs, covering both settings, with an estimated 75% chance of meeting that bar. Count actual entry and return outcomes alongside the structural metric. The short experiment spends 24 model calls including the two control-only repeats. Use the existing longer panel only if the short delivery repeats. Keep the 4/5 repetition target and mechanical checks for both full adventures. If both short runs fall below three, suspend this destination mechanism and use the traces to choose a different way to make player choices consequential.
+
+Both calibration passes reached and returned from all four destinations without rejection. The playable discovery counts were 0 and 0, as expected from the unchanged store. The first control used 52,456 input tokens and 4,078 output tokens in 89.1 seconds of model time. The repeat used 56,654 input tokens and 6,134 output tokens in 126.7 seconds. The raw reports are `chaos-luna-side-destinations-control-1.trx` and `chaos-luna-side-destinations-control-2.trx`.
+
+Reproduce a paired screen from the repository root with Docker running and the Codex CLI signed in to ChatGPT.
+
+```powershell
+$env:GAE_UNCHARTED_LIVE_PROVIDER = 'CodexCli'
+$env:GAE_UNCHARTED_LIVE_MODEL = 'gpt-5.6-luna'
+$env:GAE_UNCHARTED_LIVE_REASONING = 'xhigh'
+$env:GAE_UNCHARTED_LIVE_ALLOW_REMOTE = 'true'
+$env:GAE_UNCHARTED_LIVE_DESTINATION_PANEL = 'paired'
+dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~ComparesDiscoveriesBehindControlledPassages `
+    --logger 'console;verbosity=detailed'
+```
+
+The scripted dashboard can show two players sharing an operated fixture after arrival. Both Chromium scenarios passed with the destination experiment on and with the default settings. The restart test re-enters the side room and verifies the fixture's state from the second player's session.
+
+```powershell
+$env:FirstContact__Uncharted__EncounterDirector = 'true'
+$env:FirstContact__Uncharted__EncounterPalette__0 = 'mechanism'
+$env:FirstContact__Uncharted__EncounterConsequences = 'true'
+$env:FirstContact__Uncharted__SidePassageDiscoveries = 'true'
+pwsh -NoProfile -File scripts/test-first-contact.ps1 -Uncharted -Scripted
+```
+
+For the first long screen, compare a fresh enabled run against the earlier encounter-consequence arm from `2283406`. With discovery off, the existing store still produces no entities in an optional destination, so the player action and budget there are the same. Use the same live settings and the `RunsTwoResolutionAdventures` filter. Set both `GAE_UNCHARTED_LIVE_ENCOUNTER_CONSEQUENCES` and `GAE_UNCHARTED_LIVE_DESTINATION_DISCOVERIES` to `true` for the new arm. Export four anonymous transcripts and score each setting separately. Treat the preceding arm as a historical comparison. Confirm any result at the quality target with a fresh matched pair before considering promotion.
+
+| Short comparison | Arm | Destinations visited | Interactions played | Grounded interactions | Input / output tokens | Model time |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Control | 4/4 | 0/4 | 0/4 | 56,656 / 3,665 | 83.7 s |
+| 1 | Destination discoveries | 4/4 | 4/4 | 3/4 | 57,258 / 4,636 | 99.0 s |
+| 2 | Control | 2/4 | 0/4 | 0/4 | 56,650 / 5,403 | 114.9 s |
+| 2 | Destination discoveries | 4/4 | 4/4 | 3/4 | 53,070 / 5,830 | 118.7 s |
+
+Each arm made four proposals, with zero rejected arrivals. The new rooms produced actions beyond the gate and kept the same entities on re-entry. The first comparison's counter-signature press implied that operation could issue authorization. Activation only changed its shared state. In the repeat, inspecting the retroactive approval ledger produced another invitation to inspect it instead of revealing a finding. These two cases received no grounded-interaction credit. The repeat also brought back the tea trolley gag. The reports are `chaos-luna-side-destinations-paired-1.trx` and `chaos-luna-side-destinations-paired-2.trx`.
+
+Thirteen focused Release integration tests passed. The full Debug suite passed 916 tests with 28 gated skips on repeat. The first full run recorded one extra fake Discord delivery during replay, which did not recur in three focused reruns or the full repeat. NuGet reported no vulnerable direct or transitive dependencies.

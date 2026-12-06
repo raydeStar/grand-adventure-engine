@@ -48,6 +48,8 @@ The opt-in side passage contract gives a newly generated room one optional route
 
 The encounter consequence experiment lets a compatible travel focus propose a controlled side route. The approach remains open and the optional route uses its named controller and existing checks. For a discovery with clue follow-ups enabled, the model may instead place an object with an interpretation for an eligible resident from previously visited locations. The store checks returnability again after the approach is committed, and inspecting the object grants the explorer the follow-up. The director keeps explicit route conditions outside this experiment. [Encounter consequence trials](CHAOS-THEORY.md#different-ways-to-resolve-a-discovery)
 
+With `FirstContact__Uncharted__SidePassageDiscoveries` enabled, a directed approach can supply one distinct object or fixture for the far room. The model supplies both rooms together. The engine checks entity kinds and established locations against canon and inserts the discovery in the same transaction as both routes. The entity lives in the destination and uses ordinary inspect or activate turns. Explorers see its shared state when they enter. [Destination discovery trials](CHAOS-THEORY.md#discoveries-behind-optional-passages)
+
 ## Clue follow-ups
 
 With the experiment enabled, a search can propose a tangible clue and point to one of up to four residents in earlier, visited locations of the same audience. The host validates the resident ID and requires the artifact to be part of that search's new objects. Searches can offer an interpretation through an ordinary return visit. Hidden side destinations stay outside the resident list.

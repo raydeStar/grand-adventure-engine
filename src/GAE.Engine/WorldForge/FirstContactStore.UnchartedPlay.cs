@@ -138,6 +138,9 @@ public sealed partial class FirstContactStore
                 {
                     if (!offersGate)
                         throw new FirstContactException(502, "The proposal adds an unavailable side passage.");
+                    if (sidePassage.Discovery is not null &&
+                        (focus?.OffersControlledPassage != true || !uncharted.SidePassageDiscoveriesEnabled))
+                        throw new FirstContactException(502, "The proposal adds an unavailable side passage discovery.");
                     if (focus is { OffersControlledPassage: true } && !draft.Entities.Any(entity =>
                         entity.Kind == focus.EntityKind && WorldKey(entity.Name) == WorldKey(sidePassage.Gatekeeper)))
                         throw new FirstContactException(502, "The side passage controller does not fit the encounter focus.");
@@ -152,7 +155,8 @@ public sealed partial class FirstContactStore
                 if (dialogue && draft.Entities.Count != 0)
                     throw new FirstContactException(502, "A conversation cannot introduce additional entities.");
                 await db.Database.OpenConnectionAsync(ct);
-                var proposedNames = draft.Entities.Select(entity => entity.Name).Append(draft.Name).Append(draft.SidePassage?.Destination)
+                var proposedNames = draft.Entities.Select(entity => entity.Name).Append(draft.Name)
+                    .Append(draft.SidePassage?.Destination).Append(draft.SidePassage?.Discovery?.Name)
                     .OfType<string>()
                     .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                 if (proposedNames.Length > 0)
@@ -353,8 +357,7 @@ public sealed partial class FirstContactStore
         if ((proposal.Outcome == "connection") != (proposal.ExistingPlaceId.Length != 0) ||
             (proposal.Outcome is "nothing" or "obstacle" or "connection") && proposal.Entities.Count != 0)
             throw new FirstContactException(502, "The proposed operation has incompatible fields.");
-        if (proposal.Entities.Any(entity => entity is null || entity.Kind is not ("npc" or "creature" or "object" or "feature") ||
-                !Fits(entity.Name, 80) || WorldKey(entity.Name).Length == 0 || !Fits(entity.Description, 260)) ||
+        if (proposal.Entities.Any(entity => !ValidWorldEntity(entity)) ||
             proposal.Entities.Select(entity => WorldKey(entity.Name)).Distinct().Count() != proposal.Entities.Count)
             throw new FirstContactException(502, "The proposed occupants need distinct names and safe entity kinds.");
         var names = proposal.Entities.Select(entity => (entity.Name, entity.Kind)).ToList();
@@ -364,16 +367,28 @@ public sealed partial class FirstContactStore
         {
             ValidateSidePassage(proposal, passage);
             names.Add((passage.Destination, "location"));
+            if (passage.Discovery is { } discovery)
+            {
+                names.Add((discovery.Name, discovery.Kind));
+                if (RelocatesCanonicalEntity(canon, discovery.Name, passage.Destination))
+                    throw new FirstContactException(502, "The side passage relocates an entity whose position is established by canon.");
+            }
         }
         if (names.Any(item => canon.Any(entry => entry.Kind == "entity" && WorldKey(entry.Predicate) == "type" &&
                 WorldKey(entry.Subject) == WorldKey(item.Name) && WorldKey(entry.Value) != item.Kind)))
             throw new FirstContactException(502, "The proposal contradicts the established kind of a named entity.");
         var proposedPlace = proposal.Outcome is "region" or "location" or "sublocation" ? proposal.Name : currentName;
-        if (proposedPlace is not null && proposal.Entities.Any(entity => canon.Any(entry =>
-                entry.Kind == "relationship" && WorldKey(entry.Predicate) == "at" &&
-                WorldKey(entry.Subject) == WorldKey(entity.Name) && WorldKey(entry.Value) != WorldKey(proposedPlace))))
+        if (proposedPlace is not null && proposal.Entities.Any(entity => RelocatesCanonicalEntity(canon, entity.Name, proposedPlace)))
             throw new FirstContactException(502, "The proposal relocates an entity whose position is established by canon.");
     }
+
+    private static bool ValidWorldEntity(UnchartedEntityDraft? entity)
+        => entity is not null && entity.Kind is "npc" or "creature" or "object" or "feature" &&
+            Fits(entity.Name, 80) && WorldKey(entity.Name).Length != 0 && Fits(entity.Description, 260);
+
+    private static bool RelocatesCanonicalEntity(IEnumerable<ContactEntry> canon, string name, string place)
+        => canon.Any(entry => entry.Kind == "relationship" && WorldKey(entry.Predicate) == "at" &&
+            WorldKey(entry.Subject) == WorldKey(name) && WorldKey(entry.Value) != WorldKey(place));
 
     private async Task<TurnEffect> ApplyWorldProposalAsync(NpgsqlConnection c, NpgsqlTransaction tx, string campaign, string actor,
         WorldSnapshot current, WorldIntent intent, WorldProposal proposal, RpgCharacter member, CancellationToken ct)

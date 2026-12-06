@@ -141,8 +141,9 @@ public sealed record UnchartedNarrativeNote(string Concept, string Joke, string 
 /// <summary>An untrusted object or inhabitant proposal. The host supplies IDs and state.</summary>
 public sealed record UnchartedEntityDraft(string Kind, string Name, string Description);
 
-/// <summary>Describes a new side passage whose access is controlled by a local entity.</summary>
-public sealed record UnchartedSidePassageDraft(string Name, string Gatekeeper, string Destination, string Description);
+/// <summary>Describes a controlled route and an optional discovery beyond its entrance.</summary>
+public sealed record UnchartedSidePassageDraft(string Name, string Gatekeeper, string Destination, string Description,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedEntityDraft? Discovery = null);
 
 /// <summary>Proposes a later interpretation of one newly found object by a known resident.</summary>
 public sealed record UnchartedClueDraft(string Artifact, string ResidentId, string Interpretation);
@@ -206,6 +207,9 @@ public interface IUnchartedModel
 
     /// <summary>Varies which ordinary action can resolve a new encounter selected by the route director.</summary>
     bool EncounterConsequencesEnabled => false;
+
+    /// <summary>Allows a directed optional passage to contain a playable discovery in its destination.</summary>
+    bool SidePassageDiscoveriesEnabled => false;
 
     /// <summary>Lists the enabled encounter focuses in their preferred order. An empty palette leaves exploration unchanged.</summary>
     IReadOnlyList<string> EncounterPalette => [];

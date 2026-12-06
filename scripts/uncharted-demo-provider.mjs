@@ -65,6 +65,9 @@ const responses = {
       name: 'Air Intake Crawlway', gatekeeper: 'Airflow Lever', destination: 'Air Intake Landing',
       description: 'A clean current of air crosses a maintenance landing beneath the intake.'
     };
+    if (schema.properties.sidePassage?.properties?.discovery) room.sidePassage.discovery = {
+      kind: 'feature', name: 'Intake Flow Meter', description: 'Two glass tubes compare the intake and exhaust currents.'
+    };
     if (process.env.FirstContact__Uncharted__ClueFollowUps?.toLowerCase() === 'true')
       room.entities.push({ kind: 'npc', name: 'Clerk Merrow', description: 'Merrow remembers the codes used by the dispatch desk.' });
     return room;

@@ -132,6 +132,78 @@ public sealed class UnchartedEncounterConsequenceTests(UnchartedEncounterConsequ
     }
 
     [Fact]
+    public async Task OnlyVisitorsSeeTheDiscoveryAndTheyShareItsState()
+    {
+        const string campaign = "side-destination-discovery";
+        const string guest = "side-destination-guest";
+        const string approach = "Follow the mill path.";
+        const string passage = "Sluice Recess";
+        const string fixture = "Waterline Display";
+        using var gm = host.CreateAdminClient();
+        using var player = host.CreateUserClient();
+        using var second = await host.CreateRegisteredClientAsync(guest, FirstContactPanel.LocalTestPassword);
+        FirstContactPanel.EnableWrites(gm, player, second);
+        await UnchartedLiveTests.PrepareAsync(gm, campaign, holdout: true);
+        await FirstContactPanel.PutAsync(gm, $"{campaign}/members/{guest}");
+        host.Explorer.ProposalSelector = input =>
+        {
+            var draft = Propose(input);
+            return draft with { SidePassage = draft.SidePassage! with
+            {
+                Discovery = new("feature", fixture, "Two glass tubes compare the upper and lower waterlines.")
+            } };
+        };
+        var calls = host.Explorer.Requests;
+        var room = await PlayAsync(player, campaign, approach);
+        Assert.Equal(room.SceneId, (await PlayAsync(second, campaign, approach)).SceneId);
+        Assert.Equal("changed", (await PlayAsync(player, campaign, "activate Counterweight Handle")).Outcome);
+        var otherBeforeEntry = await LookAsync(second, campaign);
+        Assert.DoesNotContain(otherBeforeEntry.Entities, entity => entity.Name == fixture);
+        Assert.Null(Assert.Single(otherBeforeEntry.Passages, edge => edge.Name == passage).DestinationId);
+
+        var entered = await PlayAsync(player, campaign, "go " + passage);
+        var display = Assert.Single((await LookAsync(player, campaign)).Entities);
+        Assert.Equal(fixture, display.Name);
+        Assert.False(display.Active);
+        Assert.Equal("changed", (await PlayAsync(player, campaign, "activate " + fixture)).Outcome);
+        Assert.Equal(room.SceneId, (await PlayAsync(player, campaign, "back")).SceneId);
+        Assert.Equal(entered.SceneId, (await PlayAsync(second, campaign, "go " + passage)).SceneId);
+        var shared = Assert.Single((await LookAsync(second, campaign)).Entities);
+        Assert.Equal(display.Id, shared.Id);
+        Assert.True(shared.Active);
+        Assert.Equal(room.SceneId, (await PlayAsync(second, campaign, "back")).SceneId);
+        Assert.Equal(calls + 1, host.Explorer.Requests);
+    }
+
+    [Fact]
+    public async Task ADiscoveryCannotBeTheControllerOrIntroduceAnEncounter()
+    {
+        const string campaign = "side-destination-invalid";
+        using var gm = host.CreateAdminClient();
+        using var player = host.CreateUserClient();
+        FirstContactPanel.EnableWrites(gm, player);
+        await UnchartedLiveTests.PrepareAsync(gm, campaign);
+        UnchartedEntityDraft[] invalid =
+        [
+            new("feature", "Counterweight Handle", "It is already in the approach."),
+            new("creature", "Unexpected guard", "It would start a second encounter.")
+        ];
+        foreach (var discovery in invalid)
+        {
+            host.Explorer.ProposalSelector = input =>
+            {
+                var draft = Propose(input);
+                return draft with { SidePassage = draft.SidePassage! with { Discovery = discovery } };
+            };
+            var start = await LookAsync(player, campaign);
+            using var response = await LocalExplorationPanel.SendAsync(player, campaign,
+                LocalExplorationPanel.Turn(start, "Follow the mill path."));
+            Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+            Assert.Empty((await LookAsync(player, campaign)).Passages);
+        }
+    }
+
+    [Fact]
     public async Task ScriptedAdventuresExerciseResolutionChoicesWithinThePlannedBudget()
     {
         host.Explorer.ProposalSelector = input =>
@@ -177,4 +249,5 @@ public sealed class UnchartedEncounterConsequenceTests(UnchartedEncounterConsequ
 }
 
 public sealed class UnchartedEncounterConsequenceFixture() : UnchartedFixture(agendas: false, clueFollowUps: true,
-    encounterConsequences: true, encounterPalette: ["mechanism", "resident", "hazard", "discovery", "quiet"]);
+    encounterConsequences: true, encounterPalette: ["mechanism", "resident", "hazard", "discovery", "quiet"],
+    sidePassageDiscoveries: true);

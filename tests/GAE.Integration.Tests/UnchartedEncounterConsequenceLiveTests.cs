@@ -49,7 +49,25 @@ public sealed class UnchartedEncounterConsequenceLiveTests(UnchartedLiveFixture 
         }
     }
 
-    private async Task RunAsync(WebApplicationFactory<Program> app, string arm, Approach approach)
+    [UnchartedSideDestinationFact]
+    public async Task ComparesDiscoveriesBehindControlledPassages()
+    {
+        var paired = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_DESTINATION_PANEL") == "paired";
+        using var control = host.WithWebHostBuilder(builder => Configure(builder, enabled: true));
+        using var candidate = paired
+            ? host.WithWebHostBuilder(builder => Configure(builder, enabled: true, sideDiscoveries: true)) : null;
+        var approaches = Approaches.Where(approach => approach.Witness is null).ToArray();
+        for (var index = 0; index < approaches.Length; index++)
+        {
+            if (candidate is not null && index % 2 == 1)
+                await RunAsync(candidate, "candidate", approaches[index], measureDestination: true);
+            await RunAsync(control, "control", approaches[index], measureDestination: true);
+            if (candidate is not null && index % 2 == 0)
+                await RunAsync(candidate, "candidate", approaches[index], measureDestination: true);
+        }
+    }
+
+    private async Task RunAsync(WebApplicationFactory<Program> app, string arm, Approach approach, bool measureDestination = false)
     {
         using var gm = await UnchartedCluePanel.LoginAsync(app.CreateClient(), GaeWebApplicationFactory.DefaultAdminUsername,
             GaeWebApplicationFactory.DefaultAdminPassword);
@@ -77,15 +95,15 @@ public sealed class UnchartedEncounterConsequenceLiveTests(UnchartedLiveFixture 
         var arrival = (await response.Content.ReadFromJsonAsync<UnchartedResult>())!;
         var room = await LookAsync(player, campaign);
         var completed = arrival.Outcome == "arrived" && room.Place.Id != start.Place.Id
-            ? approach.Witness is null ? await UsePassageAsync(player, campaign, approach, start, room)
+            ? approach.Witness is null ? await UsePassageAsync(player, campaign, approach, start, room, measureDestination ? arm : null)
                 : await ConsultAsync(player, campaign, room, start)
             : null;
         Assert.Equal(before + 1, host.Usage.Samples.Count);
         output.WriteLine($"RESOLUTION {arm} {approach.Key} | {completed ?? "miss"} | {arrival.Outcome} | {room.Place.Name} | {room.Place.Description}");
     }
 
-    private static async Task<string?> UsePassageAsync(HttpClient player, string campaign, Approach approach,
-        UnchartedScene start, UnchartedScene room)
+    private async Task<string?> UsePassageAsync(HttpClient player, string campaign, Approach approach,
+        UnchartedScene start, UnchartedScene room, string? measureDestinationFor)
     {
         var gate = room.Passages.SingleOrDefault(passage => passage.Gatekeeper is not null);
         if (gate is not { Blocked: true, Gatekeeper: { } controller } || gate.Destination is not null)
@@ -106,8 +124,34 @@ public sealed class UnchartedEncounterConsequenceLiveTests(UnchartedLiveFixture 
         if (Assert.Single((await LookAsync(player, campaign)).Passages, passage => passage.Name == gate.Name).Blocked)
             return null;
         Assert.Equal("arrived", (await PlayAsync(player, campaign, "go " + gate.Name)).Outcome);
+        if (measureDestinationFor is not null)
+            await ObserveDestinationAsync(player, campaign, room, gate, measureDestinationFor, approach.Key);
         Assert.Equal(room.Place.Id, (await PlayAsync(player, campaign, "back")).SceneId);
         return gate.GateKind;
+    }
+
+    private async Task ObserveDestinationAsync(HttpClient player, string campaign, UnchartedScene room, UnchartedPassage gate,
+        string arm, string approach)
+    {
+        var destination = await LookAsync(player, campaign);
+        var discovery = destination.Entities.SingleOrDefault();
+        if (discovery is null)
+        {
+            output.WriteLine($"DESTINATION {arm} {approach} | empty | {destination.Place.Name} | {destination.Place.Description}");
+            return;
+        }
+
+        Assert.DoesNotContain(room.Entities, entity => entity.Name == discovery.Name);
+        Assert.Contains(discovery.Kind, new[] { "object", "feature" });
+        var operate = discovery.Kind == "feature";
+        var action = await PlayAsync(player, campaign, (operate ? "activate " : "inspect ") + discovery.Name);
+        Assert.Equal(operate ? "changed" : "observed", action.Outcome);
+        Assert.Equal(room.Place.Id, (await PlayAsync(player, campaign, "back")).SceneId);
+        Assert.Equal(destination.Place.Id, (await PlayAsync(player, campaign, "go " + gate.Name)).SceneId);
+        var revisited = Assert.Single((await LookAsync(player, campaign)).Entities);
+        Assert.Equal(discovery.Id, revisited.Id);
+        Assert.Equal(operate, revisited.Active);
+        output.WriteLine($"DESTINATION {arm} {approach} | {discovery.Kind} | {destination.Place.Name} | {destination.Place.Description} | {discovery.Name} | {discovery.Description} | {action.Message}");
     }
 
     private async Task<string?> ConsultAsync(HttpClient player, string campaign, UnchartedScene room, UnchartedScene start)
@@ -130,11 +174,12 @@ public sealed class UnchartedEncounterConsequenceLiveTests(UnchartedLiveFixture 
         return null;
     }
 
-    private static void Configure(IWebHostBuilder builder, bool enabled)
+    private static void Configure(IWebHostBuilder builder, bool enabled, bool sideDiscoveries = false)
     {
         builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["FirstContact:Uncharted:EncounterConsequences"] = enabled.ToString(),
+            ["FirstContact:Uncharted:SidePassageDiscoveries"] = sideDiscoveries.ToString(),
             ["FirstContact:Uncharted:ConsequentialPassages"] = "true",
             ["FirstContact:Uncharted:ClueFollowUps"] = "true",
             ["FirstContact:Uncharted:ProposalTransport"] = "schema",
@@ -171,6 +216,7 @@ public sealed class UnchartedEncounterConsequenceLiveTests(UnchartedLiveFixture 
         public bool ClueFollowUpsEnabled => live.ClueFollowUpsEnabled;
         public bool ConsequentialPassagesEnabled => live.ConsequentialPassagesEnabled;
         public bool EncounterConsequencesEnabled => live.EncounterConsequencesEnabled;
+        public bool SidePassageDiscoveriesEnabled => live.SidePassageDiscoveriesEnabled;
         public IReadOnlyList<string> EncounterPalette => [Approach.Focus];
 
         public Task<UnchartedProposal> ProposeAsync(UnchartedInput input, CancellationToken ct)
@@ -191,5 +237,15 @@ public sealed class UnchartedEncounterConsequenceFactAttribute : FactAttribute
         if (Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_PROVIDER") != "CodexCli" ||
             Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CONSEQUENCE_PANEL") is not ("control" or "paired"))
             Skip = "This panel requires Codex OAuth and the encounter consequence comparison flag.";
+    }
+}
+
+public sealed class UnchartedSideDestinationFactAttribute : FactAttribute
+{
+    public UnchartedSideDestinationFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_PROVIDER") != "CodexCli" ||
+            Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_DESTINATION_PANEL") is not ("control" or "paired"))
+            Skip = "This panel requires Codex OAuth and the side destination comparison flag.";
     }
 }

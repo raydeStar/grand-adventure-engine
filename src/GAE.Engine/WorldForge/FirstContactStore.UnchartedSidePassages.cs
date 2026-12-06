@@ -13,6 +13,12 @@ public sealed partial class FirstContactStore
             !Fits(passage.Gatekeeper, 80) || !proposal.Entities.Any(entity =>
                 entity.Kind is "feature" or "npc" or "creature" && WorldKey(entity.Name) == WorldKey(passage.Gatekeeper)))
             throw new FirstContactException(502, "The proposed side passage needs a distinct place and a local controller, resident, or creature.");
+
+        if (passage.Discovery is { } discovery &&
+            (!ValidWorldEntity(discovery) || discovery.Kind is not ("object" or "feature") ||
+             WorldKey(discovery.Name) == WorldKey(passage.Destination) || WorldKey(discovery.Name) == WorldKey(passage.Name) ||
+             proposal.Entities.Any(entity => WorldKey(entity.Name) == WorldKey(discovery.Name))))
+            throw new FirstContactException(502, "The side passage needs a distinct object or fixture in its destination.");
     }
 
     private async Task AddSidePassageAsync(NpgsqlConnection c, NpgsqlTransaction tx, string campaign, string actor,
@@ -25,6 +31,8 @@ public sealed partial class FirstContactStore
         var destination = new UnchartedPlace(id, room.Id, name, "sublocation", passage.Description, "generated",
             room.CanonContext, RequiresDiscovery: true);
         await InsertPlaceAsync(c, tx, campaign, destination, origin.Current.Owner, ct);
+        if (passage.Discovery is { } discovery)
+            await AddWorldEntitiesAsync(c, tx, campaign, destination.Id, [discovery], ct);
         var gate = WorldId(room.Id, WorldKey(passage.Gatekeeper));
         await AddWorldEdgeAsync(c, tx, campaign, room.Id, destination.Id, passage.Name, "control", gate, ct);
         await AddWorldEdgeAsync(c, tx, campaign, destination.Id, room.Id, $"Return to {room.Name}", "open", null, ct);

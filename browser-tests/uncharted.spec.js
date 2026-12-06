@@ -11,6 +11,7 @@ const directedPassages = scripted && process.env.FirstContact__Uncharted__Encoun
   && process.env.FirstContact__Uncharted__EncounterDirector?.toLowerCase() === 'true'
   && process.env.FirstContact__Uncharted__EncounterPalette__0 === 'mechanism';
 const sidePassages = directedPassages || scripted && process.env.FirstContact__Uncharted__ConsequentialPassages?.toLowerCase() === 'true';
+const sideDiscoveries = directedPassages && process.env.FirstContact__Uncharted__SidePassageDiscoveries?.toLowerCase() === 'true';
 const clueFollowUps = scripted && process.env.FirstContact__Uncharted__ClueFollowUps?.toLowerCase() === 'true';
 const routeAwareClues = clueFollowUps && process.env.FirstContact__Uncharted__RouteAwareClues?.toLowerCase() === 'true';
 const roomLeads = scripted && process.env.FirstContact__Uncharted__RoomLeads?.toLowerCase() === 'true';
@@ -165,8 +166,18 @@ test.describe('Uncharted Territory', () => {
       await expect(second.getByRole('button', { name: 'Deactivate', exact: true })).toBeVisible();
       if (sidePassages) {
         await expect(second.getByRole('button', { name: 'Air Intake Crawlway', exact: true })).toBeVisible();
+        if (sideDiscoveries) await expect(second.locator('#entities')).not.toContainText('Intake Flow Meter');
         expect((await send(second, 'go Air Intake Crawlway')).outcome).toBe('arrived');
         await expect(second.locator('#place')).toHaveText('Air Intake Landing');
+        if (sideDiscoveries) {
+          const meter = second.locator('#entities li').filter({ hasText: 'Intake Flow Meter' });
+          await meter.getByRole('button', { name: 'Activate', exact: true }).click();
+          await expect(meter.getByRole('button', { name: 'Deactivate', exact: true })).toBeVisible();
+          expect((await send(first, 'go Air Intake Crawlway')).outcome).toBe('arrived');
+          const shared = first.locator('#entities li').filter({ hasText: 'Intake Flow Meter' });
+          await expect(shared.getByRole('button', { name: 'Deactivate', exact: true })).toBeVisible();
+          expect((await send(first, 'back')).outcome).toBe('arrived');
+        }
         expect((await send(second, 'back')).outcome).toBe('arrived');
       }
       if (clueFollowUps) {
@@ -199,6 +210,12 @@ test.describe('Uncharted Territory', () => {
     await expect(page.getByRole('button', { name: 'Deactivate', exact: true })).toBeVisible();
     if (scripted) await expect(page.locator('#place')).toHaveText('Bureau of Unauthorized Air');
     if (sidePassages) await expect(page.getByRole('button', { name: 'Air Intake Crawlway', exact: true })).toBeVisible();
+    if (sideDiscoveries) {
+      expect((await send(page, 'go Air Intake Crawlway')).outcome).toBe('arrived');
+      const meter = page.locator('#entities li').filter({ hasText: 'Intake Flow Meter' });
+      await expect(meter.getByRole('button', { name: 'Deactivate', exact: true })).toBeVisible();
+      expect((await send(page, 'back')).outcome).toBe('arrived');
+    }
     if (roomLeads) {
       const hearing = await send(page, 'Listen near the airflow lever.');
       expect(hearing.roomAction).toBe(sidePassages ? 'go Air Intake Crawlway' : 'inspect Airflow Lever');
