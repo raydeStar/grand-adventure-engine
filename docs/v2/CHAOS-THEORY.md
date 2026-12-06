@@ -755,3 +755,34 @@ foreach ($arm in 'control', 'candidate') {
     if ($LASTEXITCODE -ne 0) { break }
 }
 ```
+
+Both live arms used `2283406`. The new director delivered two distinct optional visits in each setting and two confirmed clues per setting. The office explorer opened a permit cabinet and cleared an overtime registrar. A resident refused permission for a third route. At sea, the explorer negotiated with the gauge keeper and cleared the cask-rack culvert. All four optional visits ended in a return to the same approach.
+
+| Arm and adventure | Accepted / planned | Blocked | Rejected | Exact returns | Optional visits / returns | Clues found / confirmed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 63/64 | 10 | 1 | 6 | 0 / 0 | 5 / 1 |
+| Control, maritime soundings | 63/64 | 10 | 1 | 7 | 0 / 0 | 5 / 1 |
+| Consequences, department dispatch | 64/64 | 10 | 0 | 7 | 2 / 2 | 2 / 2 |
+| Consequences, maritime soundings | 61/64 | 8 | 3 | 8 | 2 / 2 | 2 / 2 |
+
+Unblocked accepted planned turns were 106 in control and 107 in the candidate. Both arms recorded zero missed returns, unfinished fights and rejected clue detour actions. The candidate had one additional planned rejection overall. All three candidate rejections came from maritime searches that tried to replace a known object or change an established entity. The existing validators kept those proposals out of campaign state.
+
+| Arm and adventure | Model calls | Input tokens | Output tokens | Model p50 | Model p95 | Turn-loop wall time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 42 | 589,113 | 24,586 | 14.2 s | 28.5 s | 10m 24s |
+| Control, maritime soundings | 40 | 562,676 | 24,733 | 13.5 s | 27.7 s | 10m 0s |
+| Consequences, department dispatch | 29 | 415,250 | 17,666 | 14.2 s | 26.4 s | 7m 10s |
+| Consequences, maritime soundings | 32 | 454,945 | 22,252 | 13.3 s | 29.2 s | 8m 47s |
+
+The candidate used 61 calls versus 82 for the control, with 24% fewer input tokens and 19% fewer output tokens. Several planned turns used the existing rules to resolve, enter or return from a route instead of calling the model for a new proposal.
+
+| Assistant transcript review | Creativity | Coherence | Agency | Personality | Avoidance of repetition | Continuity |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 3/5 | 3/5 | 3/5 | 4/5 | 2/5 | 4/5 |
+| Control, maritime soundings | 3/5 | 4/5 | 3/5 | 4/5 | 2/5 | 4/5 |
+| Consequences, department dispatch | 4/5 | 3/5 | 4/5 | 4/5 | 3/5 | 4/5 |
+| Consequences, maritime soundings | 3/5 | 3/5 | 4/5 | 4/5 | 3/5 | 4/5 |
+
+The office gained a time-clock archive and a clue linking a reserved place setting to an established resident. The tea trolley joke still reappeared at three separate locations. At sea, the gauge keeper and the shore crab offered genuinely different decisions, while several fresh scenes repeated old survey marks and repairs. Even after successful traversal, some side destinations described who controlled the entrance and left the explorer with only a look command. Repetition avoidance improved to 3/5 in both settings and missed the 4/5 target. Keep the feature opt-in.
+
+The raw reports are `chaos-luna-encounter-consequences-long-control-1.trx` and `chaos-luna-encounter-consequences-long-candidate-1.trx`. The review packet contains four anonymous transcripts with 64 planned turns each at `TestResults/chaos-luna-encounter-consequence-blind/transcripts`. The local review key is separate. The ratings reflect assistant review and the packet is ready for human review.
