@@ -831,3 +831,34 @@ For the first long screen, compare a fresh enabled run against the earlier encou
 Each arm made four proposals, with zero rejected arrivals. The new rooms produced actions beyond the gate and kept the same entities on re-entry. The first comparison's counter-signature press implied that operation could issue authorization. Activation only changed its shared state. In the repeat, inspecting the retroactive approval ledger produced another invitation to inspect it instead of revealing a finding. These two cases received no grounded-interaction credit. The repeat also brought back the tea trolley gag. The reports are `chaos-luna-side-destinations-paired-1.trx` and `chaos-luna-side-destinations-paired-2.trx`.
 
 Thirteen focused Release integration tests passed. The full Debug suite passed 916 tests with 28 gated skips on repeat. The first full run recorded one extra fake Discord delivery during replay, which did not recur in three focused reruns or the full repeat. NuGet reported no vulnerable direct or transitive dependencies.
+
+#### Long destination trial
+
+The enabled arm used `b2b074c`. The office explorer operated a work-order printer in the vault and the maritime explorer inspected a fixed tide rule beneath the pier. Each then returned to the approach. The office negotiation was declined, and the explorer retreated from a later fight in each setting. Only one side destination was reached per setting, compared with two in the historical arm.
+
+| Arm and adventure | Accepted / planned | Blocked | Rejected | Exact returns | Side visits / interactions | Clues confirmed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Historical encounter consequences, department dispatch | 64/64 | 10 | 0 | 7 | 2 / 0 | 2 |
+| Historical encounter consequences, maritime soundings | 61/64 | 8 | 3 | 8 | 2 / 0 | 2 |
+| Destination discoveries, department dispatch | 62/64 | 10 | 2 | 6 | 1 / 1 | 2 |
+| Destination discoveries, maritime soundings | 63/64 | 9 | 1 | 6 | 1 / 1 | 3 |
+
+Both arms accepted 125 of 128 planned turns and completed every attempted return. Unblocked accepted turns fell from 107 to 106. Both arms closed every fight through victory or retreat and completed every attempted clue detour. The new arm rejected two attempts to replace existing objects with clues and one approach with an invalid side passage.
+
+| Arm and adventure | Model calls | Input tokens | Output tokens | Model p50 | Model p95 | Turn-loop wall time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Historical encounter consequences, department dispatch | 29 | 415,250 | 17,666 | 14.2 s | 26.4 s | 7m 10s |
+| Historical encounter consequences, maritime soundings | 32 | 454,945 | 22,252 | 13.3 s | 29.2 s | 8m 47s |
+| Destination discoveries, department dispatch | 30 | 417,266 | 23,327 | 13.9 s | 46.3 s | 9m 2s |
+| Destination discoveries, maritime soundings | 33 | 473,305 | 21,449 | 14.6 s | 29.3 s | 8m 36s |
+
+| Assistant transcript review | Creativity | Coherence | Agency | Personality | Avoidance of repetition | Continuity |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Historical encounter consequences, department dispatch | 4/5 | 3/5 | 4/5 | 4/5 | 3/5 | 4/5 |
+| Historical encounter consequences, maritime soundings | 3/5 | 3/5 | 4/5 | 4/5 | 3/5 | 4/5 |
+| Destination discoveries, department dispatch | 3/5 | 3/5 | 3/5 | 4/5 | 2/5 | 4/5 |
+| Destination discoveries, maritime soundings | 3/5 | 4/5 | 3/5 | 4/5 | 2/5 | 4/5 |
+
+Both settings gave the explorer an action after entering the side room. The new office story returned to trapped trolleys and demands for approval. The maritime story tied several findings to earlier crews through the same three marks and tide measurements. Some destination descriptions still spoke of obtaining permission after entry. The new arm scored 2/5 for repetition avoidance in both settings and missed the 4/5 target. The historical comparison varies in route outcomes and does not attribute the lower score to the discovery schema alone. Keep the destination flag off by default.
+
+The raw report is `chaos-luna-side-destinations-long-1.trx`. The review packet at `TestResults/chaos-luna-side-destinations-blind/transcripts` holds four anonymous transcripts with 64 planned turns each. The mapping is separate in `review-key.csv`. The ratings reflect assistant review.
