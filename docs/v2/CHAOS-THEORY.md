@@ -913,6 +913,45 @@ Ten focused Release integration tests and the full Debug suite passed again with
 
 For the long comparison, use the same OAuth, schema, combat recovery, encounter consequence, room lead, scoped dialogue and clue settings as the earlier encounter-consequence comparison. Keep proposal examples omitted and the side destination discovery flag off in both arms. Run `RunsTwoAnchoredAdventures` with `GAE_UNCHARTED_LIVE_ARRIVAL_ANCHORS` set to `false` for the control and `true` for the candidate. This test imports the additional original notes before play. Both arms then use the same 64 planned commands per setting.
 
+```powershell
+$env:GAE_UNCHARTED_LIVE_PROVIDER = 'CodexCli'
+$env:GAE_UNCHARTED_LIVE_MODEL = 'gpt-5.6-luna'
+$env:GAE_UNCHARTED_LIVE_REASONING = 'xhigh'
+$env:GAE_UNCHARTED_LIVE_ALLOW_REMOTE = 'true'
+$env:GAE_UNCHARTED_LIVE_TRANSPORT = 'schema'
+$env:GAE_UNCHARTED_LIVE_MEMORY = 'false'
+$env:GAE_UNCHARTED_LIVE_AGENDAS = 'false'
+$env:GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE = 'true'
+$env:GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR = 'true'
+$env:GAE_UNCHARTED_LIVE_ENCOUNTER_CONSEQUENCES = 'true'
+$env:GAE_UNCHARTED_LIVE_DESTINATION_DISCOVERIES = 'false'
+$env:GAE_UNCHARTED_LIVE_LOCAL_EXPLORATION = 'false'
+$env:GAE_UNCHARTED_LIVE_CONSEQUENTIAL_PASSAGES = 'true'
+$env:GAE_UNCHARTED_LIVE_CLUE_FOLLOWUPS = 'true'
+$env:GAE_UNCHARTED_LIVE_CLUE_ROUTE_AWARE = 'false'
+$env:GAE_UNCHARTED_LIVE_OMIT_PROPOSAL_EXAMPLES = 'true'
+$env:GAE_UNCHARTED_LIVE_ROOM_LEADS = 'true'
+dotnet build tests/GAE.Integration.Tests -c Release
+if ($LASTEXITCODE -ne 0) { throw 'The adventure test build failed.' }
+$trial = 1
+$arms = if ($trial -eq 1) { 'control', 'candidate' } else { 'candidate', 'control' }
+foreach ($arm in $arms) {
+    $env:GAE_UNCHARTED_LIVE_ARRIVAL_ANCHORS = if ($arm -eq 'candidate') { 'true' } else { 'false' }
+    dotnet test tests/GAE.Integration.Tests -c Release --no-build --filter FullyQualifiedName~RunsTwoAnchoredAdventures `
+        --logger "trx;LogFileName=chaos-luna-anchors-long-$arm-$trial.trx"
+    if ($LASTEXITCODE -ne 0) { throw "The $arm adventure run failed." }
+}
+$results = 'tests/GAE.Integration.Tests/TestResults'
+$reports = @(
+    "$results/chaos-luna-anchors-long-control-$trial.trx"
+    "$results/chaos-luna-anchors-long-candidate-$trial.trx"
+)
+& scripts/measure-chaos-adventures.ps1 -Reports $reports
+& scripts/export-chaos-transcripts.ps1 -Reports $reports -Destination "TestResults/chaos-luna-anchors-blind-$trial"
+```
+
+Set `$trial` to `2` for the reversed arm order. Give reviewers the resulting `transcripts` folder and keep `review-key.csv` separate until scores are recorded.
+
 #### Matched source-rich adventures
 
 Both arms used `6685cef` with Codex OAuth `gpt-5.6-luna` at `xhigh`. Both imported the same additional original notes, published their claims before play and used the same exploration policy.
@@ -942,6 +981,39 @@ The candidate accepted 126 of 128 planned turns compared with 122 in control. Ac
 
 The office candidate connected the echo check, anonymous return ledgers, a rehearsal for a false chime, counterweight food deliveries and singing receipts to different places and decisions. The recovered casing mark linked the rehearsal and dispatch records. The maritime candidate used weather flags, storm-carried fish, drift seeds, a line of shed crab shells and kiln-warmed listening tubes. Quiet-visit cloths returned at the moorings, where the explorer used the signal reel and followed the old mooring eye back to a resident. Some side-room descriptions still referred to their entrance barrier after entry. The new scenes carried distinct pressures through each adventure, with several recurring details supporting actual discoveries and route decisions.
 
-This is the first matched pair to meet the 4/5 target in both settings without a mechanical regression on the measured guardrails. The estimates describe one pair and assistant review. Keep the flag off by default while repeating the exact model, source corpus and commands. The confirmation runs the candidate first to check the result with the arm order reversed.
+This was the first matched pair to meet the 4/5 target in both settings. The confirmation below ran the candidate first to check the result with the arm order reversed.
 
 The raw reports are `chaos-luna-anchors-long-control-1.trx` and `chaos-luna-anchors-long-candidate-1.trx`. The local review packet contains four anonymous transcripts at `TestResults/chaos-luna-anchor-choice-blind/transcripts`, with 64 planned turns in each. The arm key is separate.
+
+#### Reversed-order confirmation
+
+The candidate ran first against the same compiled version, model profile, source notes and commands. The [importable office notes](../../tests/GAE.Integration.Tests/Fixtures/Uncharted/department-setting-notes.md) and [maritime notes](../../tests/GAE.Integration.Tests/Fixtures/Uncharted/arum-setting-notes.md) reproduce the benchmark's source text exactly after newline normalization.
+
+| Arm and adventure | Accepted / planned | Blocked | Rejected | Exact returns | Optional visits / returns | Clues confirmed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 56/64 | 9 | 8 | 3 | 2 / 2 | 0 |
+| Control, maritime soundings | 64/64 | 9 | 0 | 6 | 3 / 3 | 2 |
+| Anchor choices, department dispatch | 62/64 | 9 | 2 | 8 | 2 / 2 | 3 |
+| Anchor choices, maritime soundings | 63/64 | 10 | 1 | 8 | 1 / 1 | 3 |
+
+The candidate accepted 125 of 128 planned turns, with 106 unblocked, compared with 120 accepted and 102 unblocked in control. Both arms recorded zero missed returns, unfinished fights, combat-blocked planned turns and rejected clue-detour actions. The server rejected three planned candidate turns for replacing an existing clue object, incompatible proposal fields and changing an established entity's type. The maritime candidate accepted one fewer turn and made two fewer side visits than its control. Across both settings, the candidate confirmed six clues against two, while successful dialogue checks fell from five of six to one of eight. Four maritime dialogue attempts drew a wary response and one negotiation left its passage closed.
+
+| Arm and adventure | Model calls | Input tokens | Output tokens | Model p50 | Model p95 | Turn-loop wall time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 33 | 485,355 | 23,865 | 15.3 s | 35.0 s | 9m 19s |
+| Control, maritime soundings | 30 | 436,334 | 23,414 | 14.7 s | 35.8 s | 9m 03s |
+| Anchor choices, department dispatch | 27 | 404,520 | 21,580 | 16.2 s | 35.4 s | 8m 16s |
+| Anchor choices, maritime soundings | 32 | 473,800 | 18,513 | 12.6 s | 30.1 s | 7m 29s |
+
+| Blinded assistant transcript review | Creativity | Coherence | Agency | Personality | Avoidance of repetition | Continuity |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 3/5 | 2/5 | 3/5 | 4/5 | 2/5 | 3/5 |
+| Control, maritime soundings | 3/5 | 3/5 | 4/5 | 4/5 | 3/5 | 3/5 |
+| Anchor choices, department dispatch | 4/5 | 3/5 | 4/5 | 4/5 | 4/5 | 4/5 |
+| Anchor choices, maritime soundings | 4/5 | 3/5 | 4/5 | 4/5 | 4/5 | 4/5 |
+
+The office candidate used borrowed clocks to link anonymous returns, a false-chime rehearsal and an after-hours dispatch record. The echo register and the kitchen beetle offered different ways to enter optional routes. The office control kept returning to the same liability waiver and clearance request at the hoist. Arum's candidate used quiet-visit signals, drift seeds, a tide peg and a seal to give successive scenes different pressures. The corrected sounding and mooring mark corroborated the same double echo. The maritime control returned repeatedly to marked survey equipment and listening chambers. Some descriptions still treated a traversed entrance as closed, and repeated exploratory commands often had no matching target.
+
+The candidate reached 4/5 for repetition avoidance in both settings on both comparisons. Pooled turn acceptance was higher in both pairs, and every attempted route return succeeded. Keep the measured profile available for opt-in play. The story scores are assistant judgments from two matched comparisons and await human playtest feedback. [Try the playtest profile](DUNGEON-SPEAKS.md#try-the-opt-in-source-anchor-profile)
+
+The raw reports are `chaos-luna-anchors-long-control-2.trx` and `chaos-luna-anchors-long-candidate-2.trx`. The four anonymous repeat transcripts are at `TestResults/chaos-luna-anchor-choice-repeat-blind/transcripts`, with 64 planned turns in each. Scores were recorded before reading the separate arm key.

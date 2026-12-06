@@ -32,12 +32,17 @@ After changing the library's extraction profile, queue a fresh import against th
 | `FirstContact__Model__AllowRemote` and `FirstContact__Library__AllowRemoteSourceText` | Set both to `true` for the Codex OAuth profile when the campaign sources and gameplay context are authorized for remote processing. |
 | `FirstContact__Model__Endpoint` | Configure the endpoint when using a chat-completions provider. Use a loopback endpoint for locally processed material. |
 | `FirstContact__Models__LibraryExtraction` | Optional overrides for the library extractor. It inherits the main model settings by default. |
+| `FirstContact__Models__Proposal` | Optional overrides for exploratory mechanics and scene proposals. |
+| `FirstContact__Models__CreativePlanning` | Optional overrides for creative planning calls, including the opt-in NPC agenda. |
+| `FirstContact__Models__Narration` | Optional overrides for scoped NPC replies. |
 | `FirstContact__Library__Wiki__AllowedHosts__0` | Exact permitted wiki hostname. Add numbered entries for other hosts. An empty allowlist disables external wiki fetching. |
 | `FirstContact__Library__Wiki__MaxPages` | Per-import article budget. Defaults to eight. |
 | `FirstContact__Library__Wiki__MaxBytes` | Total response budget. Defaults to 4 MiB. |
 | `FirstContact__Library__Wiki__DelayMs` | Minimum delay between article requests. Defaults to 750 ms. |
 
 Keep original and derived private campaign material in private storage and use local extraction for it. Account for the extracted text and failed or cancelled uploads in PostgreSQL backups. Only allow wiki sites you are authorized to use. Fetches observe the site's crawl rules and use direct public article URLs.
+
+Each role inherits `FirstContact__Model` values for settings it does not override. For example, `FirstContact__Models__Narration__ReasoningEffort` sets the effort for scoped NPC replies. The Codex OAuth reference profile uses the same provider, model and effort across roles.
 
 ## Prepare a scanned PDF offline
 
