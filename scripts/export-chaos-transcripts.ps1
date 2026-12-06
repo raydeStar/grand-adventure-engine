@@ -11,7 +11,7 @@ $runs = @(
         $path = (Resolve-Path -LiteralPath $report).Path
         [xml] $xml = Get-Content -LiteralPath $path -Raw
         $tests = @($xml.TestRun.Results.UnitTestResult |
-            Where-Object { $_.testName -match 'RunsTwo(DiverseLong|CombatAware|Consequential|Clue|ReachableClue)Adventures$' })
+            Where-Object { $_.testName -match 'RunsTwo(DiverseLong|CombatAware|Consequential|Clue|ReachableClue|RoomLead)Adventures$' })
         if ($tests.Count -ne 1) { throw "Expected one long-adventure result in $path" }
         $lines = $tests[0].Output.StdOut -split '\r?\n'
         foreach ($campaign in @('dispatch', 'soundings')) {

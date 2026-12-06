@@ -10,6 +10,7 @@ const scripted = process.env.GAE_UNCHARTED_BROWSER_SCRIPTED === 'true';
 const sidePassages = scripted && process.env.FirstContact__Uncharted__ConsequentialPassages?.toLowerCase() === 'true';
 const clueFollowUps = scripted && process.env.FirstContact__Uncharted__ClueFollowUps?.toLowerCase() === 'true';
 const routeAwareClues = clueFollowUps && process.env.FirstContact__Uncharted__RouteAwareClues?.toLowerCase() === 'true';
+const roomLeads = scripted && process.env.FirstContact__Uncharted__RoomLeads?.toLowerCase() === 'true';
 
 test.describe('Uncharted Territory', () => {
   test.skip(process.env.GAE_UNCHARTED_BROWSER !== 'true', 'Use the disposable Uncharted demo launcher.');
@@ -131,6 +132,10 @@ test.describe('Uncharted Territory', () => {
       expect(await first.locator('#place').textContent()).toBe(await second.locator('#place').textContent());
       if (scripted)
         await expect(first.locator('#place')).toHaveText('Bureau of Unauthorized Air');
+      if (roomLeads) {
+        expect((await send(first, 'Listen near the airflow lever.')).outcome).toBe('observed');
+        await expect(first.locator('#log')).toContainText('Try “activate Airflow Lever”');
+      }
       let feature = first.locator('#entities li').filter({ has: first.getByRole('button', { name: 'Activate', exact: true }) }).first();
       if (await feature.count() === 0) {
         await send(first, 'Search for a ventilation switch.');

@@ -34,7 +34,10 @@ const responses = {
     proficiencies: [],
     entities: [{ kind: 'npc', name: 'Temporary Stamp', description: 'Even their hat has an expiration date.' }]
   }),
-  explore: ({ action, target, knownResidents }, schema) => {
+  explore: ({ action, target, knownResidents, encounterFocus, roomLead }, schema) => {
+    if (action === 'observe' && roomLead)
+      return { outcome: 'observed', name: '', description: roomLead.context, access: 'open', existingPlaceId: '',
+        entities: [], leadEntityId: roomLead.entityId };
     if (target === 'ledger store')
       return { outcome: 'location', name: 'Ledger Store', description: 'Old dispatch packets are wedged beneath a shelf.',
         access: 'open', existingPlaceId: '', entities: [] };
@@ -52,6 +55,8 @@ const responses = {
       entities: [{ kind: 'creature', name: 'Unfiled Complaint', description: 'An accordion of overdue paperwork.' },
         { kind: 'feature', name: 'Airflow Lever', description: 'The brass handle smells of office tea.' }]
     };
+    if (process.env.FirstContact__Uncharted__RoomLeads?.toLowerCase() === 'true' && encounterFocus?.kind === 'mechanism')
+      room.entities = room.entities.filter(entity => entity.kind === 'feature');
     if (schema.properties.sidePassage) room.sidePassage = {
       name: 'Air Intake Crawlway', gatekeeper: 'Airflow Lever', destination: 'Air Intake Landing',
       description: 'A clean current of air crosses a maintenance landing beneath the intake.'

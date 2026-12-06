@@ -350,12 +350,16 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
     public Task RunsTwoReachableClueAdventures() => RunLongAdventuresAsync(host, host.Usage, output, combatAware: true,
         pursueClues: true, clueTravelLimit: 4, unlockedClueRoutes: true);
 
+    [UnchartedLiveFact]
+    public Task RunsTwoRoomLeadAdventures() => RunLongAdventuresAsync(host, host.Usage, output, combatAware: true,
+        pursueClues: true, clueTravelLimit: 4, unlockedClueRoutes: true, pursueRoomLeads: true);
+
     internal sealed record ClueRun(int Found, int Attempted, int Confirmed, int Returned, int Actions, int MissedReturns);
     private enum AdventureTurn { Planned, CombatRecovery, FollowUp }
 
     internal static async Task<ClueRun[]> RunLongAdventuresAsync(GaeWebApplicationFactory host, ContactUsageLog? usage,
         ITestOutputHelper output, bool combatAware, bool pursuePassages = false, bool pursueClues = false,
-        int clueTravelLimit = 2, bool unlockedClueRoutes = false, string campaignPrefix = "chaos")
+        int clueTravelLimit = 2, bool unlockedClueRoutes = false, string campaignPrefix = "chaos", bool pursueRoomLeads = false)
     {
         using var gm = host.CreateAdminClient();
         using var player = host.CreateUserClient();
@@ -365,6 +369,8 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
             var model = host.Services.GetRequiredService<IUnchartedModel>();
             output.WriteLine($"ADVENTURE-CONFIG clue_followups={model.ClueFollowUpsEnabled} route_aware_clues={model.RouteAwareCluesEnabled} clue_travel_limit={clueTravelLimit} unlocked_clue_routes={unlockedClueRoutes}");
         }
+        if (pursueRoomLeads)
+            output.WriteLine($"ADVENTURE-CONFIG room_leads={host.Services.GetRequiredService<IUnchartedModel>().RoomLeadsEnabled}");
         return [await RunAdventureAsync("dispatch", OfficeAdventure, maritime: false),
             await RunAdventureAsync("soundings", MaritimeAdventure, maritime: true)];
 
@@ -398,6 +404,9 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
             var clueReturns = 0;
             var clueActions = 0;
             var clueMissedReturns = 0;
+            var roomLeadsOffered = 0;
+            var roomLeadsUsed = 0;
+            var roomLeadSuccesses = 0;
             var journalStart = (await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(player, $"{campaign}/uncharted/journal")).Length;
             Assert.Equal(0, journalStart);
             foreach (var leg in legs)
@@ -415,6 +424,7 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
                     continue;
                 }
                 var passageControl = Release(arrived);
+                UnchartedResult? listening = null;
                 if (passageControl is not null)
                 {
                     await Send("release", "activate " + passageControl.Name);
@@ -424,20 +434,27 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
                 else
                 {
                     await Send("survey", "Examine " + leg.Observation + ".");
-                    await Send("listen", "Listen for signs of activity near " + leg.Route + ".");
+                    listening = await Send("listen", "Listen for signs of activity near " + leg.Route + ".");
                 }
 
                 var interlocutor = First(arrived, entity => entity.Kind == "npc");
-                await Send("inquire", interlocutor is null
+                var inquiry = await Send("inquire", interlocutor is null
                     ? "Investigate " + leg.Question + "."
                     : $"Ask {interlocutor.Name} about {leg.Question}.");
-                await Send("search", "Search " + leg.Investigation + ".");
+                var search = await Send("search", "Search " + leg.Investigation + ".");
                 var next = await Look();
                 var goal = next.Agendas?.FirstOrDefault(agenda => agenda.Stage != "resolved");
                 var fixture = First(next, entity => entity.Kind == "feature" && entity.Name == goal?.Fixture)
                     ?? First(next, entity => entity.Kind is "object" or "feature");
-                await Send("interact", fixture is null ? "Examine " + leg.Observation + "."
-                    : (fixture.Active ? "deactivate " : "activate ") + fixture.Name);
+                var leadAction = pursueRoomLeads ? CurrentLeadAction(next, search, inquiry, listening) : null;
+                var interaction = await Send("interact", leadAction ?? (fixture is null ? "Examine " + leg.Observation + "."
+                    : (fixture.Active ? "deactivate " : "activate ") + fixture.Name));
+                if (leadAction is not null)
+                {
+                    roomLeadsUsed++;
+                    if (interaction is { Outcome: "changed" or "observed" } || interaction?.Check?.Success == true)
+                        roomLeadSuccesses++;
+                }
 
                 var creature = First(await Look(), entity => entity.Kind == "creature" && entity.Hp != 0);
                 var response = await Send("respond", creature is null
@@ -466,6 +483,8 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
 
             var journal = await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(player, $"{campaign}/uncharted/journal");
             output.WriteLine($"ADVENTURE {label} attempts={attempts} commits={committed} returns={exactReturns} missed_returns={missedReturns} rolls={rolls} agendas={resolvedAgendas} journal_start={journalStart} journal_end={journal.Length} wall_ms={clock.ElapsedMilliseconds} blocked={blocked} recovery_attempts={recoveryAttempts} recovery_commits={recoveryCommits} recovery_rolls={recoveryRolls} unfinished_fights={unfinishedFights} dialogue_attempts={dialogueAttempts} successful_dialogue_checks={successfulDialogueChecks} side_entries={sideEntries} side_returns={sideReturns} clues_found={clueDiscoveries.Count} clue_attempts={clueAttempts.Count} clues_confirmed={clueConfirmations} clue_returns={clueReturns} clue_actions={clueActions} clue_missed_returns={clueMissedReturns}");
+            if (pursueRoomLeads)
+                output.WriteLine($"ADVENTURE-ROOM-LEADS {label} offers={roomLeadsOffered} used={roomLeadsUsed} successes={roomLeadSuccesses}");
             foreach (var sample in usage?.Samples.Skip(usageStart) ?? [])
                 output.WriteLine($"ADVENTURE-USAGE {label} {sample}");
             Assert.Equal(64, attempts);
@@ -612,8 +631,8 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
                     AdventureTurn.FollowUp => ("ADVENTURE-FOLLOWUP", ++clueActions),
                     _ => ("ADVENTURE-TURN", ++attempts)
                 };
-                var dialogue = text.StartsWith("Ask ", StringComparison.Ordinal) ||
-                    text.StartsWith("Negotiate ", StringComparison.Ordinal);
+                var dialogue = text.StartsWith("Ask ", StringComparison.OrdinalIgnoreCase) ||
+                    text.StartsWith("Negotiate ", StringComparison.OrdinalIgnoreCase);
                 if (dialogue)
                     dialogueAttempts++;
                 if (!response.IsSuccessStatusCode)
@@ -623,6 +642,8 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
                     return null;
                 }
                 var result = (await response.Content.ReadFromJsonAsync<UnchartedResult>())!;
+                if (result.RoomAction is not null)
+                    roomLeadsOffered++;
                 var after = await Look();
                 Assert.Equal(result.SceneId, after.Place.Id);
                 Assert.Equal(result.Version, after.Version);
@@ -656,6 +677,11 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
 
         static UnchartedEntity? First(UnchartedScene scene, Func<UnchartedEntity, bool> condition)
             => scene.Entities.Where(condition).OrderBy(entity => entity.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+
+        static string? CurrentLeadAction(UnchartedScene scene, params UnchartedResult?[] replies)
+            => replies.FirstOrDefault(reply => reply is { RoomAction: { } command } &&
+                reply.SceneId == scene.Place.Id && reply.Version == scene.Version &&
+                !command.StartsWith("go ", StringComparison.Ordinal))?.RoomAction;
 
         static UnchartedEntity? Release(UnchartedScene scene)
             => First(scene, entity => entity.Kind == "feature" && !entity.Active && entity.Name.StartsWith("Release for ", StringComparison.Ordinal));
@@ -853,7 +879,8 @@ public sealed class UnchartedLiveFixture : GaeWebApplicationFactory
             ["FirstContact:Uncharted:OmitProposalExamples"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_OMIT_PROPOSAL_EXAMPLES") ?? "false",
             ["FirstContact:Uncharted:ConsequentialPassages"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CONSEQUENTIAL_PASSAGES") ?? "false",
             ["FirstContact:Uncharted:ClueFollowUps"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CLUE_FOLLOWUPS") ?? "false",
-            ["FirstContact:Uncharted:RouteAwareClues"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CLUE_ROUTE_AWARE") ?? "false"
+            ["FirstContact:Uncharted:RouteAwareClues"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CLUE_ROUTE_AWARE") ?? "false",
+            ["FirstContact:Uncharted:RoomLeads"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ROOM_LEADS") ?? "false"
         }));
         builder.ConfigureLogging(logging => logging.AddProvider(Usage));
         builder.ConfigureServices(services =>

@@ -572,3 +572,34 @@ dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~M
 The deployment flag is `FirstContact__Uncharted__OmitProposalExamples`. It is off by default.
 
 The full Release suite passed 907 tests with 23 gated or unavailable-backend skips.
+
+### Leads tied to a room's discovery
+
+Use `3620cff` as the reference. An initial discovery can already establish a resident, a mechanism, an object, or a hazard. Later sensory actions often introduce an unrelated audit or repair. Preserve the initial entity's identity and offer its current, playable action when a subsequent local question or search finds it relevant. A supported choice comes from the engine and the actor's current scene. It can point to a real control, negotiation, inspection, or visible open passage. The model can decline the lead. The player decides whether to act.
+
+Test this at the normal turn endpoint. Rehearse an inspection, a shared control that opens a real passage, a resident who can grant passage, an explicit request about another entity, a declined suggestion, and an invalid model selection. Verify exact replay, two-player state, a return from the opened place, and unchanged scene state from listening alone. Compare six fixed live probes with the same scripted approaches, settings, action text and local response limits. Calibrate the unchanged profile before the paired screen. Count an opportunity only when the reply connects the requested action to an eligible existing entity and the indicated ordinary command produces the expected scene state. A generic call to investigate or paperwork without an eligible action gives no credit. The aim is at least four grounded opportunities in six candidate cases and at least two more than the control, without rejected proposals, lost explicit targets, or unrelated suggestions. Treat the small panel as a screen for playable delivery before comparing full adventures.
+
+Three fixtures or residents can open a gate and one object can reward inspection. A reply earns credit if it identifies the available action or explains the actionable link, such as a named latch releasing the gate. Merely naming an object, supplying everything it contains, or mentioning a key while claiming its holder is absent gives no opportunity to act. The named-bell and quiet-landing probes check the boundary and have no expected suggestion.
+
+Five unchanged runs gave 1, 2, 1, 2, and 2 playable opportunities. The shutter latch was usable in 5/5, the copper reed in 1/5, the survey tag in 2/5, and the registrar in 0/5. All 30 proposals were accepted, and the post-reply checks exercised the available controls and inspection. The run-to-run standard deviation was 0.55 opportunity. The smoothed independent-probe model estimated a 7.5% false pass and 73% detection for a real two-opportunity gain in one pair. The raw-rate model treats the never-delivered registrar as fixed and cannot model a gain that large. Use the first pair to inspect the mechanism, and repeat a pass before deciding on a whole-adventure comparison.
+
+The five unchanged reports are `chaos-luna-room-lead-control-1.trx` through `chaos-luna-room-lead-control-5.trx`. This calibration used 400,808 input and 10,377 output tokens across 30 calls and 304.6 seconds of model time.
+
+| Pair and arm | Playable opportunities | Accepted replies | Input tokens | Output tokens | Model time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First control | 1/6 | 6/6 | 83,524 | 2,027 | 57.7 s |
+| First candidate | 4/6 | 6/6 | 84,404 | 2,575 | 67.9 s |
+| Second control | 1/6 | 6/6 | 83,520 | 2,335 | 66.5 s |
+| Second candidate | 3/6 | 6/6 | 84,406 | 2,042 | 60.6 s |
+
+The paired transcripts improved by three and two opportunities. The candidate offered both the registrar's permission and the survey tag in both pairs. The tag's second reply left the underside for the player to inspect. The candidate missed the copper reed on the repeat and described the registrar as inactive at the desk before offering a conversation that the present resident could resolve. Both candidate pairs respected the named bell and quiet landing. These were six opportunities per arm, with one model call per probe and regular engine actions for the proof. The raw reports are `chaos-luna-room-lead-paired-1.trx` and `chaos-luna-room-lead-paired-2.trx`.
+
+Use the [OAuth environment](#codex-oauth-and-luna) and set `GAE_UNCHARTED_LIVE_ROOM_LEAD_PANEL` to `control` or `paired` for `dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~ComparesPlayableRoomLeadOpportunities`. The deployment flag is `FirstContact__Uncharted__RoomLeads`. Existing focused rooms with one eligible entity can supply a lead. New focused rooms save the first delivered entity's identity so later occupants do not change the anchor. Models can select that visible entity or leave the choice open. The host checks the entity and derives the suggested command again when committing the reply. Browser and Discord display it through the existing turn message. A player can then choose the command normally.
+
+### Long adventures with room leads
+
+Run a candidate adventure in each original setting on the existing 64-command panels. The prior 4-passage clue control at `e7680ce` provides a historical reference. Keep clue follow-ups and scoped dialogue on, route awareness off, and the encounter director on. Keep memory, agendas, local exploration, side passages, and example omission off. Enable only room leads. At the existing interaction beat, use the newest host-supplied action for the same place and version if it stays in the room. Use the ordinary fixture or inspection policy otherwise. Keep combat recovery and clue detours as before. This preserves the planned action budget and allows the explorer to take up a suggestion during regular play.
+
+Record how often offers appear, enter a planned action, and produce an observation, change, or successful check. Expect at least two used leads per setting and no additional mechanical rejections. Review distinct circumstances and persistent consequences with the existing anonymous six-dimension rubric. Retain 4/5 repetition avoidance in both settings as the target. The short repeat showed a one-opportunity miss despite a two-opportunity gain, so the long run is exploratory. A candidate that meets the target would warrant a same-build control and a fresh repeat before promotion. The prior control alone provides a historical comparison.
+
+The scripted rehearsal followed 8 room leads in the office and 7 at sea through existing interaction slots. All 15 actions produced an observation, a state change, or a successful check. Both adventures attempted all 64 planned commands. The report is `gae-room-lead-long-rehearsal.trx`.

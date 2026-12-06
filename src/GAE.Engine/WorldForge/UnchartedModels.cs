@@ -15,7 +15,8 @@ public sealed record UnchartedPlace(
     string Id, string? ParentId, string Name, string Kind, string Description, string Provenance,
     IReadOnlyList<ContactCitation> CanonContext,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EncounterFocus = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RequiresDiscovery = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RequiresDiscovery = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArrivalLeadEntityId = null);
 
 /// <summary>A stable inhabitant, object, or feature with a shared observable state.</summary>
 public sealed record UnchartedEntity(string Id, string Kind, string Name, string Description, bool Active,
@@ -56,7 +57,8 @@ public sealed record UnchartedTurn(Guid ActionId, string SceneId, int ExpectedVe
 
 /// <summary>A durable operation result. The live scene can be fetched separately after a retry.</summary>
 public sealed record UnchartedResult(string Outcome, string Message, string SceneId, int Version, UnchartedCheck? Check = null,
-    IReadOnlyList<UnchartedRoll>? Rolls = null);
+    IReadOnlyList<UnchartedRoll>? Rolls = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RoomAction = null);
 
 /// <summary>Records a rule-driven check independently from model prose.</summary>
 public sealed record UnchartedCheck(string Skill, int Total, int Difficulty, bool Success);
@@ -114,7 +116,11 @@ public sealed record UnchartedInput(
     IReadOnlyList<string> EstablishedPlaceNames, IReadOnlyList<UnchartedNarrativeNote>? NarrativeMemory = null,
     string? Dialogue = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedEncounterFocus? EncounterFocus = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<UnchartedKnownResident>? KnownResidents = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<UnchartedKnownResident>? KnownResidents = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedRoomLead? RoomLead = null);
+
+/// <summary>Describes an existing room entity and a currently supported action the explorer can choose.</summary>
+public sealed record UnchartedRoomLead(string EntityId, string Name, string Command, string Context);
 
 /// <summary>Identifies an eligible resident in a previously visited location.</summary>
 public sealed record UnchartedKnownResident(string Id, string Name, string Place, string Description,
@@ -139,7 +145,8 @@ public sealed record UnchartedProposal(
     IReadOnlyList<UnchartedEntityDraft> Entities, UnchartedNarrativeNote? Note = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedAgendaDraft? Agenda = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedSidePassageDraft? SidePassage = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedClueDraft? Clue = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedClueDraft? Clue = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LeadEntityId = null);
 
 /// <summary>Requests a new private preview or a revision without modifying campaign state.</summary>
 public sealed record UnchartedOriginRequest(Guid RequestId, int ExpectedRevision, string Mode, string Description);
@@ -185,6 +192,9 @@ public interface IUnchartedModel
 
     /// <summary>Limits new cross-scene clues to known return routes and shows directions for existing clues.</summary>
     bool RouteAwareCluesEnabled => false;
+
+    /// <summary>Offers ordinary actions tied to a room's established discovery when they answer a local probe.</summary>
+    bool RoomLeadsEnabled => false;
 
     /// <summary>Lists the enabled encounter focuses in their preferred order. An empty palette leaves exploration unchanged.</summary>
     IReadOnlyList<string> EncounterPalette => [];

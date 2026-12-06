@@ -111,6 +111,14 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
         actions: inspect an object, operate a feature, or talk to a present resident. Use obstacle or nothing and no entities when
         the scene gives no opening. Keep any result within this place and avoid adding a duty, permission or danger as incidental flavor.
         """;
+    private const string RoomLeadPrompt = """
+
+        The roomLead is an existing part of this room. Answer the player's actual request first. If it concerns that entity,
+        explain one present detail that makes its supplied command useful. Use the current condition from roomLead and scene.
+        Select its exact entityId as leadEntityId so the engine can show the command separately. Never perform that command in
+        the description. Keep the answer focused on this entity and omit new occupants unless the request actually seeks one.
+        If the opportunity is irrelevant or already understood, return an empty leadEntityId and answer the inquiry normally.
+        """;
     private const string AgendaPrompt = """
 
         Use kind "feature" for equipment or mechanisms the player can operate, including valves, hoists, lamps,
@@ -233,6 +241,9 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
     public bool RouteAwareCluesEnabled => config.GetValue<bool>("FirstContact:Uncharted:RouteAwareClues");
 
     /// <inheritdoc />
+    public bool RoomLeadsEnabled => config.GetValue<bool>("FirstContact:Uncharted:RoomLeads");
+
+    /// <inheritdoc />
     public IReadOnlyList<string> EncounterPalette => config.GetValue<bool>("FirstContact:Uncharted:EncounterDirector")
         ? config.GetSection("FirstContact:Uncharted:EncounterPalette").Get<string[]>()
             ?? ["resident", "mechanism", "discovery", "quiet", "hazard"]
@@ -268,7 +279,7 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
     {
         var schema = JsonNode.Parse(ExplorationSchema.GetRawText())!;
         schema["properties"]!["outcome"]!["enum"] = JsonSerializer.SerializeToNode(input.AllowedOutcomes);
-        var local = LocalExplorationEnabled && input.Action is "observe" or "inquire" or "search";
+        var local = (LocalExplorationEnabled || input.RoomLead is not null) && input.Action is "observe" or "inquire" or "search";
         var memory = config.GetValue("FirstContact:Uncharted:NarrativeMemory", true);
         var localSearch = memory && !local && input.Action == "search"
             ? "\nThis is a local search. Use encounter if it reveals a new entity. An obstacle or nothing always requires an empty entities array and an empty existingPlaceId."
@@ -302,6 +313,11 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
         var sidePassage = ConsequentialPassagesEnabled && input.AllowedOutcomes.Any(outcome => outcome is "location" or "sublocation" or "region")
             ? AllowSidePassage(schema) : "";
         var clue = ClueFollowUpsEnabled && input.KnownResidents is { Count: > 0 } residents ? AllowClue(schema, residents) : "";
+        if (input.RoomLead is { } roomLead)
+        {
+            schema["properties"]!["leadEntityId"] = JsonSerializer.SerializeToNode(new { type = "string", @enum = new[] { "", roomLead.EntityId } });
+            schema["required"]!.AsArray().Add("leadEntityId");
+        }
         var exploration = ExplorationPrompt;
         if (local)
         {
@@ -316,7 +332,7 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
         if (local || config.GetValue<bool>("FirstContact:Uncharted:OmitProposalExamples"))
             input = input with { Personality = input.Personality with { Examples = "" } };
         var prompt = exploration + (memory ? NarrativeMemoryPrompt + localSearch : "") + (agendas ? AgendaPrompt : "")
-            + dialoguePrompt + focus + sidePassage + clue;
+            + dialoguePrompt + focus + sidePassage + clue + (input.RoomLead is null ? "" : RoomLeadPrompt);
         var data = memory ? input : input with { NarrativeMemory = null };
         var proposal = await CompleteAsync<UnchartedProposal>("explore", prompt, JsonSerializer.SerializeToElement(schema), data,
             (memory ? 1170 : 950) + (agendas ? 100 : 0), ct,

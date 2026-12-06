@@ -34,7 +34,7 @@ public sealed partial class FirstContactStore
     }
     private sealed record WorldReceipt(UnchartedTurn Request, UnchartedResult Result);
     private sealed record TurnEffect(string Outcome, string Message, string Summary, UnchartedCheck? Check = null,
-        IReadOnlyList<UnchartedRoll>? Rolls = null, string? NewAgendaNpc = null);
+        IReadOnlyList<UnchartedRoll>? Rolls = null, string? NewAgendaNpc = null, string? RoomAction = null);
     private sealed record WorldProposal(long Epoch, UnchartedProposal Draft, IReadOnlyList<ContactEntry> Context,
         UnchartedEncounterFocus? EncounterFocus = null, UnchartedKnownResident? ClueResident = null);
 
@@ -73,8 +73,12 @@ public sealed partial class FirstContactStore
             return Replay(prior, turn);
         await RequireUnchartedRunningAsync(c, null, campaign, actor, ct);
         var localExploration = uncharted.LocalExplorationEnabled;
-        var intent = ParseWorldIntent(turn.Text, localExploration, uncharted.ClueFollowUpsEnabled);
         var scene = await UnchartedSnapshotAsync(c, null, campaign, actor, ct);
+        var roomAnchor = uncharted.RoomLeadsEnabled ? ArrivalLead(scene) : null;
+        var intent = ParseWorldIntent(turn.Text, localExploration || roomAnchor is not null, uncharted.ClueFollowUpsEnabled);
+        var roomLead = RoomLeadFor(scene, intent, roomAnchor);
+        if (roomAnchor is not null && roomLead is null && !localExploration)
+            intent = ParseWorldIntent(turn.Text, false, uncharted.ClueFollowUpsEnabled);
         var edge = MatchEdge(scene, intent);
         RequireObserved(turn, scene, edge is not null);
 
@@ -120,14 +124,15 @@ public sealed partial class FirstContactStore
                     await UnchartedTimelineAsync(c, campaign, ct), intent.AllowedOutcomes,
                     await EstablishedPlaceNamesAsync(c, campaign, scene.Current.Owner, actor, ct),
                     await ReadNarrativeMemoryAsync(c, campaign, actor, scene, dialogue, ct), dialogue ? intent.Dialogue : null, focus,
-                    knownResidents is { Count: > 0 } ? knownResidents : null);
+                    knownResidents is { Count: > 0 } ? knownResidents : null, roomLead);
                 await db.Database.CloseConnectionAsync();
                 var draft = await uncharted.ProposeAsync(input, ct);
                 ValidateWorldProposal(draft, intent, canon, scene.Current.Place.Name);
                 var clueResident = draft.Clue is { } clue ? ValidateClue(draft, clue, knownResidents) : null;
                 if (draft.SidePassage is not null && !uncharted.ConsequentialPassagesEnabled)
                     throw new FirstContactException(502, "The proposal adds an unavailable side passage.");
-                var localAction = localExploration && intent.Kind is WorldIntentKind.Observe or WorldIntentKind.Inquire or WorldIntentKind.Search;
+                var localAction = (localExploration || roomLead is not null) &&
+                    intent.Kind is WorldIntentKind.Observe or WorldIntentKind.Inquire or WorldIntentKind.Search;
                 if (localAction &&
                     (draft.Access != "open" || draft.Entities.Count > (observation ? 0 : 1)))
                     throw new FirstContactException(502, "The result exceeds the scope of this local action.");
@@ -202,6 +207,9 @@ public sealed partial class FirstContactStore
             if (proposed.Epoch != currentCanon.Epoch)
                 throw Conflict("The reviewed setting changed while you explored. Try the action again.");
             effect = await ApplyWorldProposalAsync(c, tx, campaign, actor, current, intent, proposed, member, ct);
+            if (roomLead is not null && proposed.Draft.LeadEntityId == roomLead.EntityId &&
+                RoomLeadFor(current, intent, ArrivalLead(current)) is { } currentLead && currentLead.EntityId == roomLead.EntityId)
+                effect = effect with { Message = $"{effect.Message} Try “{currentLead.Command}”.", RoomAction = currentLead.Command };
             appliedProposal = true;
         }
         else
@@ -215,7 +223,7 @@ public sealed partial class FirstContactStore
             effect = effect with { Message = $"{effect.Message} Achievement: {achievement}." };
         await SaveRpgCharacterAsync(db, member, after.Current.Place.Id, ct);
         var result = new UnchartedResult(effect.Outcome, effect.Message, after.Current.Place.Id, after.Scene.Version,
-            effect.Check, effect.Rolls);
+            effect.Check, effect.Rolls, effect.RoomAction);
         await WriteAsync(c, tx, """
             INSERT INTO uc_event(campaign,actor,id,place,request,result,summary) VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7)
             """, ct, campaign, actor, turn.ActionId, current.Current.Place.Id, JsonSerializer.Serialize(turn, Json),
@@ -382,9 +390,12 @@ public sealed partial class FirstContactStore
                 var parent = nested ? origin.Id : await ContainingRegionAsync(c, tx, campaign, origin.Id, ct);
                 var (id, name) = await AllocatePlaceNameAsync(c, tx, campaign, actor, current, parent, draft.Name, intent.Target, ct);
                 var kind = nested ? "sublocation" : draft.Outcome == "region" ? "region" : "location";
+                var focus = DeliveredEncounterFocus(proposal.EncounterFocus, draft, access);
+                var initialEntity = uncharted.RoomLeadsEnabled && focus is not null && proposal.EncounterFocus?.EntityKind is not null
+                    ? draft.Entities[0] : null;
                 place = new UnchartedPlace(id, parent, name, kind,
                     draft.Description, "generated", proposal.Context.Select(entry => entry.Citation).Distinct().ToArray(),
-                    DeliveredEncounterFocus(proposal.EncounterFocus, draft, access));
+                    focus, ArrivalLeadEntityId: initialEntity is null ? null : WorldId(id, WorldKey(initialEntity.Name)));
                 await InsertPlaceAsync(c, tx, campaign, place, current.Current.Owner, ct);
                 await AddWorldEntitiesAsync(c, tx, campaign, place.Id, draft.Entities, ct);
                 await InsertAgendaAsync(c, tx, campaign, place.Id, draft.Entities, draft.Agenda, ct);

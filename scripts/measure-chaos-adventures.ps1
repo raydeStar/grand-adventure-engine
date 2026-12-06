@@ -9,7 +9,7 @@ foreach ($report in $Reports) {
     $path = (Resolve-Path -LiteralPath $report).Path
     [xml] $xml = Get-Content -LiteralPath $path -Raw
     $tests = @($xml.TestRun.Results.UnitTestResult |
-        Where-Object { $_.testName -match 'RunsTwo(DiverseLong|CombatAware|Consequential|Clue|ReachableClue)Adventures$' })
+        Where-Object { $_.testName -match 'RunsTwo(DiverseLong|CombatAware|Consequential|Clue|ReachableClue|RoomLead)Adventures$' })
     if ($tests.Count -ne 1 -or $tests[0].outcome -ne 'Passed') {
         throw "Expected one completed adventure result in $path"
     }
@@ -26,6 +26,12 @@ foreach ($report in $Reports) {
         $summary = @{}
         foreach ($metric in [regex]::Matches($headlines[0], '([a-z_]+)=(\d+)')) {
             $summary[$metric.Groups[1].Value] = [int] $metric.Groups[2].Value
+        }
+        $roomLeads = @($lines -match "^ADVENTURE-ROOM-LEADS $setting ")
+        if ($roomLeads.Count -eq 1) {
+            foreach ($metric in [regex]::Matches($roomLeads[0], '([a-z_]+)=(\d+)')) {
+                $summary["room_lead_$($metric.Groups[1].Value)"] = [int] $metric.Groups[2].Value
+            }
         }
 
         $outcomes = @($turns | ForEach-Object { ($_ -split ' \| ', 6)[4] })
@@ -71,6 +77,9 @@ foreach ($report in $Reports) {
             ClueMissedReturns = [int] $summary.clue_missed_returns
             ClueActions = $followUps.Count
             ClueActionsRejected = @($followUps -match ' \| rejected \d+ \| ').Count
+            RoomLeadOffers = [int] $summary.room_lead_offers
+            RoomLeadsUsed = [int] $summary.room_lead_used
+            RoomLeadSuccesses = [int] $summary.room_lead_successes
             RecoveryAttempts = $recovery.Count
             UnfinishedFights = $summary.unfinished_fights
             ModelCallsWithLog = $calls.Count
