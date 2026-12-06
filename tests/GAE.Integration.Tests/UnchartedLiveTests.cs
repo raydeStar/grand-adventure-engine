@@ -359,13 +359,18 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
         pursuePassages: true, pursueClues: true, clueTravelLimit: 4, unlockedClueRoutes: true, pursueRoomLeads: true,
         inspectObjects: true);
 
+    [UnchartedLiveFact]
+    public Task RunsTwoAnchoredAdventures() => RunLongAdventuresAsync(host, host.Usage, output, combatAware: true,
+        pursuePassages: true, pursueClues: true, clueTravelLimit: 4, unlockedClueRoutes: true, pursueRoomLeads: true,
+        inspectObjects: true, enrichSetting: true);
+
     internal sealed record ClueRun(int Found, int Attempted, int Confirmed, int Returned, int Actions, int MissedReturns);
     private enum AdventureTurn { Planned, CombatRecovery, FollowUp }
 
     internal static async Task<ClueRun[]> RunLongAdventuresAsync(GaeWebApplicationFactory host, ContactUsageLog? usage,
         ITestOutputHelper output, bool combatAware, bool pursuePassages = false, bool pursueClues = false,
         int clueTravelLimit = 2, bool unlockedClueRoutes = false, string campaignPrefix = "chaos", bool pursueRoomLeads = false,
-        bool inspectObjects = false)
+        bool inspectObjects = false, bool enrichSetting = false)
     {
         using var gm = host.CreateAdminClient();
         using var player = host.CreateUserClient();
@@ -379,13 +384,15 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
             output.WriteLine($"ADVENTURE-CONFIG room_leads={host.Services.GetRequiredService<IUnchartedModel>().RoomLeadsEnabled}");
         if (inspectObjects)
             output.WriteLine($"ADVENTURE-CONFIG encounter_consequences={host.Services.GetRequiredService<IUnchartedModel>().EncounterConsequencesEnabled}");
+        if (enrichSetting)
+            output.WriteLine($"ADVENTURE-CONFIG arrival_anchors={host.Services.GetRequiredService<IUnchartedModel>().ArrivalAnchorsEnabled}");
         return [await RunAdventureAsync("dispatch", OfficeAdventure, maritime: false),
             await RunAdventureAsync("soundings", MaritimeAdventure, maritime: true)];
 
         async Task<ClueRun> RunAdventureAsync(string label, AdventureLeg[] legs, bool maritime)
         {
             var campaign = $"{campaignPrefix}-{label}";
-            await PrepareAsync(gm, campaign, maritime);
+            await PrepareAsync(gm, campaign, maritime, enrichSetting);
             var usageStart = usage?.Samples.Count ?? 0;
             var clock = Stopwatch.StartNew();
             var attempts = 0;
@@ -845,7 +852,7 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
         }
     }
 
-    internal static async Task PrepareAsync(HttpClient gm, string campaign, bool holdout = false)
+    internal static async Task PrepareAsync(HttpClient gm, string campaign, bool holdout = false, bool enrichSetting = false)
     {
         using var created = await gm.PostAsJsonAsync(FirstContactPanel.Route("campaigns"),
             new ContactCampaign(campaign, holdout ? "Soundings of Arum" : "Department of Downward Mobility",
@@ -865,6 +872,11 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
             holdout ? "soundings-of-arum.md" : "department-of-downward-mobility.md"));
         await FirstContactPanel.ImportAsync(gm, campaign, "setting", source, "public");
         await FirstContactPanel.PutAsync(gm, $"{campaign}/sources/setting/publish/1");
+        if (enrichSetting)
+        {
+            await FirstContactPanel.ImportAsync(gm, campaign, "setting-notes", ArrivalAnchorCorpus.Source(holdout), "public");
+            await FirstContactPanel.PutAsync(gm, $"{campaign}/sources/setting-notes/publish/1");
+        }
     }
 }
 
@@ -892,6 +904,7 @@ public sealed class UnchartedLiveFixture : GaeWebApplicationFactory
             ["FirstContact:Uncharted:EncounterDirector"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR") ?? "false",
             ["FirstContact:Uncharted:EncounterConsequences"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ENCOUNTER_CONSEQUENCES") ?? "false",
             ["FirstContact:Uncharted:SidePassageDiscoveries"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_DESTINATION_DISCOVERIES") ?? "false",
+            ["FirstContact:Uncharted:ArrivalAnchors"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ARRIVAL_ANCHORS") ?? "false",
             ["FirstContact:Uncharted:LocalExploration"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_LOCAL_EXPLORATION") ?? "false",
             ["FirstContact:Uncharted:OmitProposalExamples"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_OMIT_PROPOSAL_EXAMPLES") ?? "false",
             ["FirstContact:Uncharted:ConsequentialPassages"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CONSEQUENTIAL_PASSAGES") ?? "false",

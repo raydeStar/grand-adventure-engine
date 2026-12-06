@@ -16,7 +16,8 @@ public sealed record UnchartedPlace(
     IReadOnlyList<ContactCitation> CanonContext,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EncounterFocus = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RequiresDiscovery = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArrivalLeadEntityId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArrivalLeadEntityId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArrivalAnchorId = null);
 
 /// <summary>A stable inhabitant, object, or feature with a shared observable state.</summary>
 public sealed record UnchartedEntity(string Id, string Kind, string Name, string Description, bool Active,
@@ -125,7 +126,8 @@ public sealed record UnchartedInput(
     string? Dialogue = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedEncounterFocus? EncounterFocus = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<UnchartedKnownResident>? KnownResidents = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedRoomLead? RoomLead = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedRoomLead? RoomLead = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ContactChoice? ArrivalAnchor = null);
 
 /// <summary>Describes an existing room entity and a currently supported action the explorer can choose.</summary>
 public sealed record UnchartedRoomLead(string EntityId, string Name, string Command, string Context);
@@ -155,7 +157,8 @@ public sealed record UnchartedProposal(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedAgendaDraft? Agenda = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedSidePassageDraft? SidePassage = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedClueDraft? Clue = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LeadEntityId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LeadEntityId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArrivalAnchorId = null);
 
 /// <summary>Requests a new private preview or a revision without modifying campaign state.</summary>
 public sealed record UnchartedOriginRequest(Guid RequestId, int ExpectedRevision, string Mode, string Description);
@@ -210,6 +213,9 @@ public interface IUnchartedModel
 
     /// <summary>Allows a directed optional passage to contain a playable discovery in its destination.</summary>
     bool SidePassageDiscoveriesEnabled => false;
+
+    /// <summary>Varies the public evidence offered for newly discovered places on directed routes.</summary>
+    bool ArrivalAnchorsEnabled => false;
 
     /// <summary>Lists the enabled encounter focuses in their preferred order. An empty palette leaves exploration unchanged.</summary>
     IReadOnlyList<string> EncounterPalette => [];

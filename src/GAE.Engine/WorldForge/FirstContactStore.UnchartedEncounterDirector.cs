@@ -23,6 +23,30 @@ public sealed partial class FirstContactStore
         "barred", "blocked", "closed", "locked", "sealed", "shut"
     };
 
+    private static readonly string[] ArrivalAnchorKinds = ["fact", "culture", "event"];
+
+    private static async Task<ContactEntry?> SelectArrivalAnchorAsync(NpgsqlConnection c, string campaign, string actor,
+        WorldCampaign state, WorldSnapshot scene, IReadOnlyList<ContactEntry> context, CancellationToken ct)
+    {
+        var settingClaims = await EvidenceAsync(c, campaign, "", false, null, ct,
+            new EvidenceQuery(Limit: 16, Names: [state.Name], Kinds: ArrivalAnchorKinds, PublicOnly: true));
+        var candidates = context.Where(entry => entry.Visibility == "public" && ArrivalAnchorKinds.Contains(entry.Kind))
+            .Concat(settingClaims.Where(entry => entry.Subject.Equals(state.Name, StringComparison.OrdinalIgnoreCase)))
+            .DistinctBy(entry => entry.Id).ToArray();
+        if (candidates.Length == 0)
+            return null;
+
+        var recent = await ReadAsync(c, null, """
+            SELECT p.shape->>'arrivalAnchorId'
+            FROM uc_discovery d JOIN uc_place p ON (p.campaign,p.id)=(d.campaign,d.place)
+            WHERE d.campaign=$1 AND d.actor=$2 AND p.owner=$3
+                AND p.shape->>'arrivalAnchorId' IS NOT NULL
+            ORDER BY d.discovered DESC,d.place LIMIT 12
+            """, reader => reader.GetString(0), ct, campaign, actor, scene.Current.Owner);
+        return candidates.OrderBy(entry => recent.Count(id => id == entry.Id))
+            .ThenByDescending(entry => recent.IndexOf(entry.Id)).First();
+    }
+
     private async Task<UnchartedEncounterFocus?> ChooseEncounterFocusAsync(NpgsqlConnection c, string campaign,
         string actor, string owner, WorldIntent intent, CancellationToken ct)
     {

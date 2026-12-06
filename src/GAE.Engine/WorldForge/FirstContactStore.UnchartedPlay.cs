@@ -117,6 +117,8 @@ public sealed partial class FirstContactStore
                     WorldKey(entry.Subject) == WorldKey(fact.Subject) && WorldKey(entry.Predicate) == WorldKey(fact.Predicate) &&
                     WorldKey(entry.Value) != WorldKey(fact.Value))).ToArray();
                 var focus = await ChooseEncounterFocusAsync(c, campaign, actor, scene.Current.Owner, intent, ct);
+                var anchor = uncharted.ArrivalAnchorsEnabled && focus?.PreferResolution == true
+                    ? await SelectArrivalAnchorAsync(c, campaign, actor, state, scene, context, ct) : null;
                 var arrivalClue = uncharted.ClueFollowUpsEnabled && focus?.OffersArrivalClue == true;
                 var knownResidents = arrivalClue
                     ? await ReachableClueResidentsAsync(c, campaign, actor, scene.Current, ct, forArrival: true)
@@ -128,10 +130,18 @@ public sealed partial class FirstContactStore
                     await UnchartedTimelineAsync(c, campaign, ct), intent.AllowedOutcomes,
                     await EstablishedPlaceNamesAsync(c, campaign, scene.Current.Owner, actor, ct),
                     await ReadNarrativeMemoryAsync(c, campaign, actor, scene, dialogue, ct), dialogue ? intent.Dialogue : null, focus,
-                    knownResidents is { Count: > 0 } ? knownResidents : null, roomLead);
+                    knownResidents is { Count: > 0 } ? knownResidents : null, roomLead,
+                    anchor is null ? null : new ContactChoice(anchor.Id, $"{anchor.Subject} {anchor.Predicate} {anchor.Value}"));
                 await db.Database.CloseConnectionAsync();
                 var draft = await uncharted.ProposeAsync(input, ct);
                 ValidateWorldProposal(draft, intent, canon, scene.Current.Place.Name);
+                if (!string.IsNullOrEmpty(draft.ArrivalAnchorId))
+                {
+                    if (anchor is null || draft.ArrivalAnchorId != anchor.Id || draft.Outcome is not ("region" or "location" or "sublocation"))
+                        throw new FirstContactException(502, "The proposal refers to an unavailable arrival anchor.");
+                    if (!context.Any(entry => entry.Id == anchor.Id))
+                        context = [.. context, anchor];
+                }
                 var clueResident = draft.Clue is { } clue ? ValidateClue(draft, clue, knownResidents, arrivalClue) : null;
                 var offersGate = focus is { PreferResolution: true } ? focus.OffersControlledPassage : uncharted.ConsequentialPassagesEnabled;
                 if (draft.SidePassage is { } sidePassage)
@@ -423,7 +433,8 @@ public sealed partial class FirstContactStore
                     ? draft.Entities[0] : null;
                 place = new UnchartedPlace(id, parent, name, kind,
                     draft.Description, "generated", proposal.Context.Select(entry => entry.Citation).Distinct().ToArray(),
-                    focus, ArrivalLeadEntityId: initialEntity is null ? null : WorldId(id, WorldKey(initialEntity.Name)));
+                    focus, ArrivalLeadEntityId: initialEntity is null ? null : WorldId(id, WorldKey(initialEntity.Name)),
+                    ArrivalAnchorId: string.IsNullOrEmpty(draft.ArrivalAnchorId) ? null : draft.ArrivalAnchorId);
                 await InsertPlaceAsync(c, tx, campaign, place, current.Current.Owner, ct);
                 await AddWorldEntitiesAsync(c, tx, campaign, place.Id, draft.Entities, ct);
                 await InsertAgendaAsync(c, tx, campaign, place.Id, draft.Entities, draft.Agenda, ct);

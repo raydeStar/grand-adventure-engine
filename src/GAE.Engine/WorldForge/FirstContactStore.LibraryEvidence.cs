@@ -6,7 +6,8 @@ namespace GAE.Engine.WorldForge;
 public sealed partial class FirstContactStore
 {
     private sealed record EvidenceQuery(string Query = "", int Limit = 100, bool ForPlay = true, string[]? Names = null,
-        bool IncludeConstraints = false, string Source = "", int Skip = 0, string Mode = "lexical", bool SceneScope = false);
+        bool IncludeConstraints = false, string Source = "", int Skip = 0, string Mode = "lexical", bool SceneScope = false,
+        string[]? Kinds = null, bool PublicOnly = false);
 
     /// <summary>Searches the editorial archive and allows a chosen ranker to be compared on identical access rules.</summary>
     public async Task<IReadOnlyList<ContactEntry>> LibraryEntriesAsync(string campaign, string actor, bool gm, string query,
@@ -154,6 +155,8 @@ public sealed partial class FirstContactStore
               FROM scoped e CROSS JOIN query q
               WHERE ($8='' OR e.source=$8)
                 AND (NOT $9 OR e.kind<>'rule')
+                AND (cardinality($15::text[])=0 OR e.kind=ANY($15))
+                AND (NOT $16 OR e.visibility='public')
                 AND (cardinality($10::text[])=0 OR lower(e.subject)=ANY($10) OR lower(e.value)=ANY($10)
                      OR (NOT $12 AND e.kind='relationship' AND lower(e.value) IN (SELECT name FROM aliases))
                      OR (NOT $12 AND lower(e.subject) IN (SELECT name FROM aliases)) OR ($12 AND e.visibility='restricted'))
@@ -179,7 +182,8 @@ public sealed partial class FirstContactStore
             FROM selected e JOIN fc_segment s USING(campaign,source,revision,start_offset)
             ORDER BY ($11 AND e.kind='constraint') DESC,e.score DESC,e.authority DESC,e.source,e.revision,e.start_offset,e.ordinal
             """, ReadIndexedClaim, ct, campaign, actor, gm, npc ?? "", terms, Normalize(selection.Query), selection.Mode == "fulltext",
-            selection.Source, selection.ForPlay, names, selection.IncludeConstraints, selection.SceneScope, selection.Limit, selection.Skip);
+            selection.Source, selection.ForPlay, names, selection.IncludeConstraints, selection.SceneScope,
+            selection.Limit, selection.Skip, selection.Kinds ?? [], selection.PublicOnly);
     }
 
     private static ContactEntry ReadIndexedClaim(NpgsqlDataReader r)

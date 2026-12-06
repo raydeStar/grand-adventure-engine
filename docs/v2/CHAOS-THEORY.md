@@ -862,3 +862,40 @@ Both arms accepted 125 of 128 planned turns and completed every attempted return
 Both settings gave the explorer an action after entering the side room. The new office story returned to trapped trolleys and demands for approval. The maritime story tied several findings to earlier crews through the same three marks and tide measurements. Some destination descriptions still spoke of obtaining permission after entry. The new arm scored 2/5 for repetition avoidance in both settings and missed the 4/5 target. The historical comparison varies in route outcomes and does not attribute the lower score to the discovery schema alone. Keep the destination flag off by default.
 
 The raw report is `chaos-luna-side-destinations-long-1.trx`. The review packet at `TestResults/chaos-luna-side-destinations-blind/transcripts` holds four anonymous transcripts with 64 planned turns each. The mapping is separate in `review-key.csv`. The ratings reflect assistant review.
+
+### Different source facts for new scenes
+
+Use `2212219` as the behavior reference. In the long fixtures the scripted extractor surfaced little beyond one setting constraint. A varied mechanical palette then turned the same few details into different interactions. Test one change to the exploration context. For an ordinary new route, select a relevant public fact, event or custom from the reviewed library as a possible reason this scene matters. Prefer eligible evidence that the explorer has seen used less often. Let the model decline the anchor when it would pull the scene away from the route. Store the claimed anchor with the new place. Track selected claims separately from evidence that actually shaped what the player saw or could do.
+
+Use the same richer original source notes in both arms. They describe different practices and ongoing concerns in the two existing settings and contain no room list or plot sequence. Preserve all source authority, timeline and visibility checks. The notes are scripted extraction fixtures with exact quotations. Only factual, event and cultural claims already eligible for public play may be selected. Choose from query-relevant claims and campaign-wide claims with the campaign itself as the subject. Keep the existing play contract, dice, encounter focus and route handling fixed. Suppress the stock personality examples in both live arms.
+
+Run four fixed travel legs across the two settings, two per explorer with an ordinary return between them. Each arrival earns credit when a distinct supplied source fact makes a concrete difference to the scene and the player can still leave. Score the rendered scene and its actual entities. Do not award credit for returning the claim ID or naming the fact without developing it. Calibrate five unchanged runs before the first pair. Expect at least three of four grounded scenes per candidate run and two more than the matched control, with a 70% chance of delivery. Repeat an unchanged comparison before advancing and keep the raw traces. If the baseline regularly reaches three, the short screen has too little headroom for this prediction. Use that finding to test the richer evidence alone on the full adventure instead. Judge a successful short candidate on the unchanged 64-turn plans for both settings with the richer corpus on both sides. The threshold remains 4/5 for repetition avoidance with mechanical validity. If the contextual direction fails to reach three grounded scenes twice, stop this version before the long test.
+
+The five unchanged Luna `xhigh` runs grounded 1, 1, 2, 1 and 1 of four scenes. The cliffside guide offered a substantive echo or signal detail in every run. The channel scene earned one credit for the weather record and its bearing on a safe visit. The office often rendered the stopped clock as scenery beside a familiar demand for local permission. Nineteen approaches arrived and returned. One rejected incompatible occupants. The 20 model calls used 287,949 input tokens and 22,684 output tokens in 484.5 seconds of model time.
+
+The mean was 1.20 grounded scenes per run with sample standard deviation 0.45. The normal approximation gives one pair about 80% sensitivity to a gain of 1.57. A smoothed per-case calculation gives the two-pair pooled count rule of +4 an estimated 0.3% false-pass rate and 66.5% sensitivity to a two-scene gain. The four cases and five repeats leave these estimates rough. Mechanical checks and concrete source use still apply to each pair. The calibration reports are `chaos-luna-anchors-control-1.trx` through `chaos-luna-anchors-control-5.trx`.
+
+```powershell
+$env:GAE_UNCHARTED_LIVE_PROVIDER = 'CodexCli'
+$env:GAE_UNCHARTED_LIVE_MODEL = 'gpt-5.6-luna'
+$env:GAE_UNCHARTED_LIVE_REASONING = 'xhigh'
+$env:GAE_UNCHARTED_LIVE_ALLOW_REMOTE = 'true'
+$env:GAE_UNCHARTED_LIVE_ANCHOR_PANEL = 'paired'
+dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~ComparesDistinctSourceFactsOnNewArrivals `
+    --logger 'console;verbosity=detailed'
+```
+
+Ten focused Release integration tests passed. The full Debug suite passed 918 with 30 gated skips. Chromium verified source review, shared travel and restart using the scripted Library demo with default arrival settings.
+
+| Pair | Arm | Grounded arrivals | Accepted / planned | Input / output tokens | Model time |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Control | 1/4 | 4/4 | 57,603 / 3,800 | 84.2 s |
+| 1 | One anchor | 3/4 | 4/4 | 54,118 / 4,862 | 103.0 s |
+| 2 | Control | 1/4 | 4/4 | 57,607 / 4,679 | 105.0 s |
+| 2 | One anchor | 2/4 | 4/4 | 58,321 / 5,610 | 117.4 s |
+
+All eight candidate locations saved the supplied claim IDs. Only five made substantive use of those claims. One echo desk described issuing a clearance sheet beyond the supported fixture action. On the repeat, the stopped clocks and quiet-visit cloth appeared without materially changing the visitor's action. The useful scenes included a pool warden tending fish carried ashore by a storm and a working relay for checking a dispatch shaft by echo. The total matched gain was three, below the predeclared pooled gain of four. Keep the reports `chaos-luna-anchors-paired-1.trx` and `chaos-luna-anchors-paired-2.trx` with their original output.
+
+#### Offer two candidate facts
+
+Keep the existing calibration, source corpora, turns and model profile. Offer the two least-used eligible claims when enough are available. Ask the model to choose the one that fits the playable focus. A resident should know or be doing something concrete because of it. A fixture should have a direct physical relationship to it. An inspectable object should reveal a specific local finding. Keep every rule, reward, action and choice in the existing engine. Predict a two-scene gain per pair and a higher chance of delivery than the fixed anchor, with the same bar of three grounded arrivals and two above control in each of two repeats. Use the same pair cost of sixteen model calls. If the screen clears, run both enriched 64-turn arms on the same compiled version.

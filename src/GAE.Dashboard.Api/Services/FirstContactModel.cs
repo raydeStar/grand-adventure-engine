@@ -250,6 +250,9 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
     public bool SidePassageDiscoveriesEnabled => config.GetValue<bool>("FirstContact:Uncharted:SidePassageDiscoveries");
 
     /// <inheritdoc />
+    public bool ArrivalAnchorsEnabled => config.GetValue<bool>("FirstContact:Uncharted:ArrivalAnchors");
+
+    /// <inheritdoc />
     public IReadOnlyList<string> EncounterPalette => config.GetValue<bool>("FirstContact:Uncharted:EncounterDirector")
         ? config.GetSection("FirstContact:Uncharted:EncounterPalette").Get<string[]>()
             ?? ["resident", "mechanism", "discovery", "quiet", "hazard"]
@@ -328,6 +331,11 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
             schema["properties"]!["leadEntityId"] = JsonSerializer.SerializeToNode(new { type = "string", @enum = new[] { "", roomLead.EntityId } });
             schema["required"]!.AsArray().Add("leadEntityId");
         }
+        if (input.ArrivalAnchor is { } anchor)
+        {
+            schema["properties"]!["arrivalAnchorId"] = JsonSerializer.SerializeToNode(new { type = "string", @enum = new[] { "", anchor.Id } });
+            schema["required"]!.AsArray().Add("arrivalAnchorId");
+        }
         var exploration = ExplorationPrompt;
         if (local)
         {
@@ -342,7 +350,8 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
         if (local || config.GetValue<bool>("FirstContact:Uncharted:OmitProposalExamples"))
             input = input with { Personality = input.Personality with { Examples = "" } };
         var prompt = exploration + (memory ? NarrativeMemoryPrompt + localSearch : "") + (agendas ? AgendaPrompt : "")
-            + dialoguePrompt + focus + sidePassage + clue + (input.RoomLead is null ? "" : RoomLeadPrompt);
+            + dialoguePrompt + focus + sidePassage + clue + (input.RoomLead is null ? "" : RoomLeadPrompt)
+            + (input.ArrivalAnchor is null ? "" : ArrivalAnchorPrompt);
         var data = memory ? input : input with { NarrativeMemory = null };
         var proposal = await CompleteAsync<UnchartedProposal>("explore", prompt, JsonSerializer.SerializeToElement(schema), data,
             (memory ? 1170 : 950) + (agendas ? 100 : 0), ct,
@@ -418,6 +427,16 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
         it. Describe a tangible finding the player can inspect, or a fixture with a visible purpose the player can operate.
         Tie it to the route or eligible setting evidence. Use a different purpose from the entrance. Only the discovery field
         places the entity in the far room. Leave any action or result to the player and the existing rules.
+        """;
+
+    private const string ArrivalAnchorPrompt = """
+
+        When the proposed place is new, use arrivalAnchor to give this route a particular discovery or situation. Make one
+        detail the explorer can see, investigate or act on a consequence of that claim. A restatement of the claim alone
+        does not make it part of the scene. Let the other supplied evidence constrain what is plausible. Respect the route,
+        the encounter focus, and the player's choices. Return the supplied ID as arrivalAnchorId only if the proposal makes
+        that connection visible. Use an empty arrivalAnchorId when it would pull the scene away from the requested route,
+        or when proposing an existing connection or obstacle.
         """;
 
     private static string AllowClue(JsonNode schema, IReadOnlyList<UnchartedKnownResident> residents, bool forArrival)
