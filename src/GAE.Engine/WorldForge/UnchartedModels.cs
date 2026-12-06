@@ -127,7 +127,7 @@ public sealed record UnchartedInput(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedEncounterFocus? EncounterFocus = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<UnchartedKnownResident>? KnownResidents = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedRoomLead? RoomLead = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ContactChoice? ArrivalAnchor = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ContactChoice>? ArrivalAnchors = null);
 
 /// <summary>Describes an existing room entity and a currently supported action the explorer can choose.</summary>
 public sealed record UnchartedRoomLead(string EntityId, string Name, string Command, string Context);

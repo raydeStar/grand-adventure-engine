@@ -899,3 +899,16 @@ All eight candidate locations saved the supplied claim IDs. Only five made subst
 #### Offer two candidate facts
 
 Keep the existing calibration, source corpora, turns and model profile. Offer the two least-used eligible claims when enough are available. Ask the model to choose the one that fits the playable focus. A resident should know or be doing something concrete because of it. A fixture should have a direct physical relationship to it. An inspectable object should reveal a specific local finding. Keep every rule, reward, action and choice in the existing engine. Predict a two-scene gain per pair and a higher chance of delivery than the fixed anchor, with the same bar of three grounded arrivals and two above control in each of two repeats. Use the same pair cost of sixteen model calls. If the screen clears, run both enriched 64-turn arms on the same compiled version.
+
+| Pair | Arm | Grounded arrivals | Accepted / planned | Input / output tokens | Model time |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Control | 1/4 | 4/4 | 57,599 / 3,809 | 87.7 s |
+| 1 | Two candidates | 4/4 | 4/4 | 58,564 / 4,081 | 90.8 s |
+| 2 | Control | 2/4 | 4/4 | 57,593 / 4,953 | 103.4 s |
+| 2 | Two candidates | 4/4 | 4/4 | 58,565 / 4,403 | 93.2 s |
+
+The two-choice version cleared both bars. In the office, a clerk compared the stopped clocks and a speaking-tube fixture checked a shaft by echo. On the coast, a surveyor maintained the quiet-visit signals and a working frame made the old weather-flag practice usable. All sixteen returns used the existing routes with no proposal. The candidate took up the same four facts in both repeats. The short screen establishes that these facts shaped each scene, while the longer adventures measure how often the model falls back on a familiar device. The reports are `chaos-luna-anchor-choice-paired-1.trx` and `chaos-luna-anchor-choice-paired-2.trx`.
+
+Ten focused Release integration tests and the full Debug suite passed again with the two-choice code. The full run passed 918 tests with 30 gated skips. The NuGet audit found no vulnerable dependencies in the nine projects.
+
+For the long comparison, use the same OAuth, schema, combat recovery, encounter consequence, room lead, scoped dialogue and clue settings as the earlier encounter-consequence comparison. Keep proposal examples omitted and the side destination discovery flag off in both arms. Run `RunsTwoAnchoredAdventures` with `GAE_UNCHARTED_LIVE_ARRIVAL_ANCHORS` set to `false` for the control and `true` for the candidate. This test imports the additional original notes before play. Both arms then use the same 64 planned commands per setting.

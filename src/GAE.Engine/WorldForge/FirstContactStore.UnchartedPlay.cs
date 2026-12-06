@@ -117,8 +117,8 @@ public sealed partial class FirstContactStore
                     WorldKey(entry.Subject) == WorldKey(fact.Subject) && WorldKey(entry.Predicate) == WorldKey(fact.Predicate) &&
                     WorldKey(entry.Value) != WorldKey(fact.Value))).ToArray();
                 var focus = await ChooseEncounterFocusAsync(c, campaign, actor, scene.Current.Owner, intent, ct);
-                var anchor = uncharted.ArrivalAnchorsEnabled && focus?.PreferResolution == true
-                    ? await SelectArrivalAnchorAsync(c, campaign, actor, state, scene, context, ct) : null;
+                ContactEntry[] anchors = uncharted.ArrivalAnchorsEnabled && focus?.PreferResolution == true
+                    ? await SelectArrivalAnchorsAsync(c, campaign, actor, state, scene, context, ct) : [];
                 var arrivalClue = uncharted.ClueFollowUpsEnabled && focus?.OffersArrivalClue == true;
                 var knownResidents = arrivalClue
                     ? await ReachableClueResidentsAsync(c, campaign, actor, scene.Current, ct, forArrival: true)
@@ -131,13 +131,15 @@ public sealed partial class FirstContactStore
                     await EstablishedPlaceNamesAsync(c, campaign, scene.Current.Owner, actor, ct),
                     await ReadNarrativeMemoryAsync(c, campaign, actor, scene, dialogue, ct), dialogue ? intent.Dialogue : null, focus,
                     knownResidents is { Count: > 0 } ? knownResidents : null, roomLead,
-                    anchor is null ? null : new ContactChoice(anchor.Id, $"{anchor.Subject} {anchor.Predicate} {anchor.Value}"));
+                    anchors.Length == 0 ? null : anchors.Select(anchor =>
+                        new ContactChoice(anchor.Id, $"{anchor.Subject} {anchor.Predicate} {anchor.Value}")).ToArray());
                 await db.Database.CloseConnectionAsync();
                 var draft = await uncharted.ProposeAsync(input, ct);
                 ValidateWorldProposal(draft, intent, canon, scene.Current.Place.Name);
                 if (!string.IsNullOrEmpty(draft.ArrivalAnchorId))
                 {
-                    if (anchor is null || draft.ArrivalAnchorId != anchor.Id || draft.Outcome is not ("region" or "location" or "sublocation"))
+                    var anchor = anchors.FirstOrDefault(entry => entry.Id == draft.ArrivalAnchorId);
+                    if (anchor is null || draft.Outcome is not ("region" or "location" or "sublocation"))
                         throw new FirstContactException(502, "The proposal refers to an unavailable arrival anchor.");
                     if (!context.Any(entry => entry.Id == anchor.Id))
                         context = [.. context, anchor];

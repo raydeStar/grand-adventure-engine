@@ -25,7 +25,7 @@ public sealed partial class FirstContactStore
 
     private static readonly string[] ArrivalAnchorKinds = ["fact", "culture", "event"];
 
-    private static async Task<ContactEntry?> SelectArrivalAnchorAsync(NpgsqlConnection c, string campaign, string actor,
+    private static async Task<ContactEntry[]> SelectArrivalAnchorsAsync(NpgsqlConnection c, string campaign, string actor,
         WorldCampaign state, WorldSnapshot scene, IReadOnlyList<ContactEntry> context, CancellationToken ct)
     {
         var settingClaims = await EvidenceAsync(c, campaign, "", false, null, ct,
@@ -34,7 +34,7 @@ public sealed partial class FirstContactStore
             .Concat(settingClaims.Where(entry => entry.Subject.Equals(state.Name, StringComparison.OrdinalIgnoreCase)))
             .DistinctBy(entry => entry.Id).ToArray();
         if (candidates.Length == 0)
-            return null;
+            return [];
 
         var recent = await ReadAsync(c, null, """
             SELECT p.shape->>'arrivalAnchorId'
@@ -44,7 +44,7 @@ public sealed partial class FirstContactStore
             ORDER BY d.discovered DESC,d.place LIMIT 12
             """, reader => reader.GetString(0), ct, campaign, actor, scene.Current.Owner);
         return candidates.OrderBy(entry => recent.Count(id => id == entry.Id))
-            .ThenByDescending(entry => recent.IndexOf(entry.Id)).First();
+            .ThenByDescending(entry => recent.IndexOf(entry.Id)).Take(2).ToArray();
     }
 
     private async Task<UnchartedEncounterFocus?> ChooseEncounterFocusAsync(NpgsqlConnection c, string campaign,

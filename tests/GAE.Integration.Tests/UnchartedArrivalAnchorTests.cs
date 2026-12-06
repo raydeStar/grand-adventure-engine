@@ -23,10 +23,12 @@ public sealed class UnchartedArrivalAnchorTests(UnchartedArrivalAnchorFixture ho
             new { kind = "player", subject = GaeWebApplicationFactory.DefaultUserUsername, granted = true });
         host.Explorer.ProposalSelector = input =>
         {
-            var anchor = Assert.IsType<ContactChoice>(input.ArrivalAnchor);
-            Assert.StartsWith("public-notes:", anchor.Id);
+            var anchors = input.ArrivalAnchors!;
+            Assert.Equal(2, anchors.Count);
+            Assert.NotEqual(anchors[0].Id, anchors[1].Id);
+            Assert.All(anchors, anchor => Assert.StartsWith("public-notes:", anchor.Id));
             Assert.DoesNotContain(input.Canon, entry => entry.Id.StartsWith("private-notes:", StringComparison.Ordinal));
-            return NewRoom(input, anchor.Id);
+            return NewRoom(input, anchors[1].Id);
         };
 
         const string firstRoute = "Follow the linen walkway.";
@@ -34,6 +36,7 @@ public sealed class UnchartedArrivalAnchorTests(UnchartedArrivalAnchorFixture ho
         Assert.Equal("arrived", (await PlayAsync(player, campaign, firstRoute)).Outcome);
         var first = (await LookAsync(player, campaign)).Place;
         Assert.NotNull(first.ArrivalAnchorId);
+        Assert.Equal(host.Explorer.LastInput!.ArrivalAnchors![1].Id, first.ArrivalAnchorId);
         Assert.Contains(first.CanonContext, citation => citation.SourceId == "public-notes" && clauses.Contains(citation.Quote));
         Assert.Equal(start.Place.Id, (await PlayAsync(player, campaign, "back")).SceneId);
 

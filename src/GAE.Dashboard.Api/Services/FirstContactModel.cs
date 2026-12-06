@@ -331,9 +331,12 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
             schema["properties"]!["leadEntityId"] = JsonSerializer.SerializeToNode(new { type = "string", @enum = new[] { "", roomLead.EntityId } });
             schema["required"]!.AsArray().Add("leadEntityId");
         }
-        if (input.ArrivalAnchor is { } anchor)
+        if (input.ArrivalAnchors is { Count: > 0 } anchors)
         {
-            schema["properties"]!["arrivalAnchorId"] = JsonSerializer.SerializeToNode(new { type = "string", @enum = new[] { "", anchor.Id } });
+            schema["properties"]!["arrivalAnchorId"] = JsonSerializer.SerializeToNode(new
+            {
+                type = "string", @enum = anchors.Select(anchor => anchor.Id).Prepend("").ToArray()
+            });
             schema["required"]!.AsArray().Add("arrivalAnchorId");
         }
         var exploration = ExplorationPrompt;
@@ -351,7 +354,7 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
             input = input with { Personality = input.Personality with { Examples = "" } };
         var prompt = exploration + (memory ? NarrativeMemoryPrompt + localSearch : "") + (agendas ? AgendaPrompt : "")
             + dialoguePrompt + focus + sidePassage + clue + (input.RoomLead is null ? "" : RoomLeadPrompt)
-            + (input.ArrivalAnchor is null ? "" : ArrivalAnchorPrompt);
+            + (input.ArrivalAnchors is not { Count: > 0 } ? "" : ArrivalAnchorPrompt);
         var data = memory ? input : input with { NarrativeMemory = null };
         var proposal = await CompleteAsync<UnchartedProposal>("explore", prompt, JsonSerializer.SerializeToElement(schema), data,
             (memory ? 1170 : 950) + (agendas ? 100 : 0), ct,
@@ -431,12 +434,12 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
 
     private const string ArrivalAnchorPrompt = """
 
-        When the proposed place is new, use arrivalAnchor to give this route a particular discovery or situation. Make one
-        detail the explorer can see, investigate or act on a consequence of that claim. A restatement of the claim alone
-        does not make it part of the scene. Let the other supplied evidence constrain what is plausible. Respect the route,
-        the encounter focus, and the player's choices. Return the supplied ID as arrivalAnchorId only if the proposal makes
-        that connection visible. Use an empty arrivalAnchorId when it would pull the scene away from the requested route,
-        or when proposing an existing connection or obstacle.
+        For a new place, choose one of the arrivalAnchors that fits this route and the chosen playable focus. Build the
+        discovery around what that fact changes here. If there is a resident, give them a concrete activity or useful
+        local fact that follows from the chosen anchor. Make a fixture's physical purpose depend on the anchor, or put
+        the clue in something an explorer can actually inspect. For a quiet route, let the anchor explain something
+        visible about the terrain. Leave any benefit, permission or successful action to the engine. Return the exact
+        ID of the one claim you developed as arrivalAnchorId. Return an empty ID if none fits or the place already exists.
         """;
 
     private static string AllowClue(JsonNode schema, IReadOnlyList<UnchartedKnownResident> residents, bool forArrival)
