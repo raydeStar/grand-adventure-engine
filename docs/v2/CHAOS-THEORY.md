@@ -504,3 +504,34 @@ foreach ($enabled in @('false', 'true')) {
     if ($LASTEXITCODE) { throw "The benchmark with route awareness=$enabled failed." }
 }
 ```
+
+The first live pair ran against the build at `e7680ce`. Both reports recorded the same four-passage limit and unlocked-control routing. The control ran first.
+
+| Arm and adventure | Accepted / planned | Blocked | Rejected | Exact planned returns | Clues found / confirmed / returned from | Detour commands |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 61/64 | 9 | 3 | 8 | 5 / 3 / 3 | 9 |
+| Control, maritime soundings | 63/64 | 10 | 1 | 6 | 6 / 3 / 3 | 9 |
+| Route-aware, department dispatch | 60/64 | 10 | 4 | 8 | 5 / 3 / 3 | 9 |
+| Route-aware, maritime soundings | 58/64 | 11 | 6 | 7 | 1 / 1 / 1 | 3 |
+
+The office matched three confirmations, while the candidate coast found and confirmed one clue. The control reached its detour cap in both settings. All 30 detour commands succeeded through regular engine actions without model calls. Both arms recorded zero missed returns and unfinished fights. Accepted planned outcomes other than blocked fell from 105 to 97, and validation rejections rose from four to ten. The candidate rejections included four attempts to use an existing object as a new clue, four incompatible field combinations, and two attempts to change an established entity's kind. Different generated paths and rejected proposals prevent attributing the candidate's lower clue count solely to route filtering.
+
+| Arm and adventure | Model calls | Input tokens | Output tokens | Model p50 | Model p95 | Turn-loop wall time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 34 | 469,864 | 25,372 | 16.1 s | 32.4 s | 9m 51s |
+| Control, maritime soundings | 40 | 572,545 | 28,582 | 15.8 s | 25.7 s | 11m 7s |
+| Route-aware, department dispatch | 34 | 487,245 | 26,038 | 16.3 s | 29.3 s | 9m 59s |
+| Route-aware, maritime soundings | 40 | 571,217 | 32,931 | 16.7 s | 26.5 s | 12m 32s |
+
+| Assistant transcript review | Creativity | Coherence | Agency | Personality | Avoidance of repetition | Continuity |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 4/5 | 3/5 | 4/5 | 5/5 | 2/5 | 4/5 |
+| Control, maritime soundings | 3/5 | 3/5 | 3/5 | 4/5 | 2/5 | 4/5 |
+| Route-aware, department dispatch | 4/5 | 3/5 | 3/5 | 5/5 | 2/5 | 4/5 |
+| Route-aware, maritime soundings | 3/5 | 3/5 | 3/5 | 4/5 | 2/5 | 4/5 |
+
+The office control sent the explorer to three different residents and used a missing closure copy to connect the satchel with an earlier inspection. The route-aware office let the explorer date a retrofitted hoist and trace an early arrival through the dispatch lane. Both offices kept returning to permission, listening audits, and invoices for occupied space. At sea, the candidate's sole consultation used a piece of burned pitch to rule out a recent fire. The control used three finds to build a history of the earliest crew, with the same surveyor answering each. In both coastal transcripts, listening at unrelated landmarks repeatedly produced a knock from loose fittings. Follow-ups made particular revisits meaningful, while the 4/5 repetition target remained unmet. Keep route awareness opt-in.
+
+The raw reports are `chaos-luna-xhigh-reachable-long-control-1.trx` and `chaos-luna-xhigh-reachable-long-candidate-1.trx`. The local review packet at `TestResults/chaos-luna-reachable-blind/transcripts` contains four anonymous transcripts with all 64 planned commands per transcript. Clue detours and recovery actions have their own labels. The arm mapping is outside the transcript directory.
+
+The Release regression suite passed 906 tests with 22 gated or unavailable-backend skips. The NuGet audit reported no vulnerable direct or transitive packages across the nine solution projects.
