@@ -44,3 +44,26 @@ The scenario exercises Discord and dashboard identity, all three origin modes, p
 6. In **GM controls**, set a shared rendezvous, pause one player and then the campaign, and verify that both transports enforce the same pause. Stage an intervention and review it before applying it. Resume play. Restart the dashboard against the same PostgreSQL database and confirm both Discord sessions, scenes, and character sheets recover.
 
 Transcript content and Discord IDs in the automated test are fictional. Live Discord connectivity requires the private-server check above. The first licensed campaign pilot remains a separate delivery.
+
+## Try the opt-in source-anchor profile
+
+Add these settings before you start the dashboard. They match the source-anchor adventure comparison and apply to both the dashboard and Discord.
+
+~~~powershell
+$env:FirstContact__Uncharted__ProposalTransport = 'schema'
+$env:FirstContact__Uncharted__NarrativeMemory = 'false'
+$env:FirstContact__Uncharted__Agendas = 'false'
+$env:FirstContact__Uncharted__GroundedDialogue = 'true'
+$env:FirstContact__Uncharted__EncounterDirector = 'true'
+$env:FirstContact__Uncharted__EncounterConsequences = 'true'
+$env:FirstContact__Uncharted__ArrivalAnchors = 'true'
+$env:FirstContact__Uncharted__ConsequentialPassages = 'true'
+$env:FirstContact__Uncharted__SidePassageDiscoveries = 'false'
+$env:FirstContact__Uncharted__ClueFollowUps = 'true'
+$env:FirstContact__Uncharted__RouteAwareClues = 'false'
+$env:FirstContact__Uncharted__RoomLeads = 'true'
+$env:FirstContact__Uncharted__LocalExploration = 'false'
+$env:FirstContact__Uncharted__OmitProposalExamples = 'true'
+~~~
+
+Name the campaign **Department of Downward Mobility** or **Soundings of Arum** to match the subject in the original sources. Import the setting and its companion notes under separate source IDs. Review and release their public facts and cultural details alongside the setting constraints. The notes describe practices and events for the model to draw on during discoveries. [Department setting](../../tests/GAE.Integration.Tests/Fixtures/Uncharted/department-of-downward-mobility.md) · [Department notes](../../tests/GAE.Integration.Tests/Fixtures/Uncharted/department-setting-notes.md) · [Arum setting](../../tests/GAE.Integration.Tests/Fixtures/Uncharted/soundings-of-arum.md) · [Arum notes](../../tests/GAE.Integration.Tests/Fixtures/Uncharted/arum-setting-notes.md) · [Measured comparisons](CHAOS-THEORY.md#matched-source-rich-adventures)

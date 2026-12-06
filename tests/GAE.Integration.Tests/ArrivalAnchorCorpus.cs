@@ -26,7 +26,8 @@ internal static class ArrivalAnchorCorpus
     ];
 
     internal static string Source(bool maritime)
-        => string.Join("\n\n", Drafts.Where(draft => draft.Subject == (maritime ? Soundings : Department)).Select(draft => draft.Quote));
+        => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Uncharted",
+            maritime ? "arum-setting-notes.md" : "department-setting-notes.md")).ReplaceLineEndings("\n").TrimEnd('\n');
 
     private static ContactDraft Claim(string subject, string kind, string predicate, string value)
         => new(kind, subject, predicate, value, $"Notes on the {subject} record that {value}.", false);
