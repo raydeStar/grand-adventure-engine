@@ -16,4 +16,8 @@
 
 **Playable palette evidence** — The first Luna pilot delivered five distinct playable focuses through five model requests. Several descriptions still revisited tide repairs and maker's marks. The focused pilot establishes delivery under the scene contract.
 
-**Next action** — Compare the encounter palette on the same combat-aware panel. Evaluate scoped dialogue in a fixed scenario with present residents and a controlled game check.
+**Long palette evidence** — Each adventure delivered all five encounter types and reached every expected return. The office still returned to permission paperwork, and the maritime adventure returned to old repair clues. Repetition avoidance stayed at 2/5 and 3/5, with 92 unblocked accepted planned commands compared with 97 in the control. The director remains opt-in. [Matched results](../CHAOS-THEORY.md#long-adventures-with-the-encounter-palette)
+
+**Matched dialogue evidence** — Both repaired legacy replies and scoped selection completed four fixed questions with unchanged shared scenes. Scoped selection used fewer output tokens and reduced median provider latency from 10.5 to 5.5 seconds. The four replies confirm the dialogue contract and leave conversation voice in longer play unmeasured. [Dialogue panel](../CHAOS-THEORY.md#matched-npc-questions)
+
+**Next action** — Use the blind transcripts to examine where repeated local investigations offer a distinct decision. The next creative comparison needs to affect local encounters, where the route-only director left the most repeated pressures.

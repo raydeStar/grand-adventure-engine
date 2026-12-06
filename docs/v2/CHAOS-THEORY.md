@@ -185,6 +185,29 @@ This first live run of the revised panel used `e63b1f3` with the same Luna profi
 
 The office gained usable routes and return paths, including a real release on the maintenance ramp and a service ladder in the empty-shelf hoist gallery. It still cycled through auditors, stamped forms, and authorization barriers. The maritime run connected the cedar datum track, a capped box, and the kiln by following old repairs. Similar marks and clues recurred often. The assistant transcript review again rated repetition avoidance 2/5 for the office and 3/5 for maritime. These two runs establish the effect of combat on the measurement and supply examples for a focused conversation comparison. A repeated matched sample is needed to estimate quality variation.
 
+### Matched NPC questions
+
+The eight legacy conversation rejections revealed that turning narrative memory off also removed the player's question from the model input. The repaired legacy contract carries the topic and limits the entity list to zero. The encounter palette long comparison uses the original build and preserves the matched control's dialogue behavior. The repaired narrative reply and scoped selection use a separate panel.
+
+The short dialogue panel uses the same original public maritime source, a scripted room and resident, and a fixed successful negotiation roll in both arms. Ask four identical questions. Cover a reviewed setting constraint, the current state of an operable fixture, an observed clue, and an unsupported premise. Keep Luna xhigh, source eligibility and mechanics fixed. Expect the scoped arm to complete at least three of the four question-specific behaviors with no scene changes or new entities. Record all responses, the model calls, and their token usage. This is a development gate on observable dialogue behavior.
+
+With the OAuth environment above, run both dialogue arms together.
+
+```powershell
+$env:GAE_UNCHARTED_LIVE_TRANSPORT = 'schema'
+$env:GAE_UNCHARTED_LIVE_DIALOGUE_COMPARISON = 'true'
+dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~ComparesScopedDialogueOnMatchedQuestions --logger 'trx;LogFileName=chaos-luna-dialogue-matched.trx'
+```
+
+| Luna xhigh reply path | Accepted | Behaviors confirmed by response review | Calls | Input tokens | Output tokens | Model p50 | Model p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Repaired legacy proposal | 4/4 | 4/4 | 4 | 57,009 | 1,531 | 10.5 s | 11.9 s |
+| Scoped detail selection | 4/4 | 4/4 | 4 | 54,069 | 422 | 5.5 s | 7.1 s |
+
+Both paths preserved the place, scene version, and entity state in every case. Each answered the rule, correctly identified the bypass as inactive, explained the tide plate, and declined to locate the invented Crown Mace. The raw legacy score is 3/4 because the first phrase matcher missed “does not know.” The recorded reply explicitly declined, and the matcher now accepts the uncontracted wording. Legacy replies were more expressive and sometimes added speculative asides. The scoped replies used only the available detail and a fixed delivery, cutting median model latency by 48% and output tokens by 72%. Four questions in one scene verify this development gate. Keep scoped dialogue opt-in while its relevance and character voice are evaluated in longer play. The raw report is `chaos-codex-luna-xhigh-dialogue-matched-1.trx`.
+
+The final Debug solution run passed 886 tests with 15 opt-in or unavailable-backend tests skipped. The scripted Chromium demonstration verified the shared scene and recovered it after restarting the dashboard. [Existing browser baseline](TEST-BASELINE.md)
+
 ### Playable encounter palette
 
 The frozen Luna control produced one eligible NPC question across both adventures and repeated old repair clues in the maritime setting. The earlier direction-only palette changed two of five scene pressures. This candidate uses one playable focus for a neutral, undiscovered route. The proposal can create a resident to talk to, a fixture to operate, a clue to inspect, a quiet passage, or a creature with a way to retreat. A typed response limits newly generated entities to the chosen role. Requests with objective cues, known routes, and local actions keep their existing contract.
@@ -206,3 +229,23 @@ The first Luna xhigh pilot delivered all five playable opportunities. Mara Venn 
 The first pilot clears the delivery gate. Similar tide repairs and maker's marks still appear in several descriptions. The 4/5 long-adventure repetition target remains open. The encounter director stays off by default while matched gameplay is evaluated.
 
 The build used for the pilot passed 885 Release regression tests, with 14 opt-in live tests skipped. The default-off Chromium demonstration passed both the shared scene and restart scenarios.
+
+### Long adventures with the encounter palette
+
+The first long palette run used `64fbf77` with Codex OAuth and Luna xhigh. It kept the same combat-aware panel, native dice resolution, and model options as the control and enabled only the encounter director. The later legacy dialogue repair was absent in both builds.
+
+| Adventure | Accepted planned | Blocked planned | Rejected planned | Recovery actions | Exact returns | Model calls | Input tokens | Output tokens | Model p50 | Model p95 | Wall time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Department dispatch | 57/64 | 11 | 7 | 8 | 8 | 36 | 515,488 | 26,507 | 16.0 s | 24.7 s | 10m 18s |
+| Maritime soundings | 58/64 | 12 | 6 | 1 | 6 | 41 | 592,282 | 29,306 | 15.8 s | 24.6 s | 11m 32s |
+
+Both campaigns delivered all five encounter types across six designated discoveries each. Both had zero missed returns, unfinished fights, or planned turns blocked by ongoing combat. The run produced 92 accepted planned turns with an outcome other than blocked, compared with 97 in the control. The 13 rejections included eight legacy dialogues that tried to add entities and five proposals with incompatible fields. The 77 calls used 1,107,770 input and 55,813 output tokens, increases of 4.5% and 9.7% over the control. The fixture chooses some later actions based on the available entities, so different discoveries can change what the player tries and how many model calls follow.
+
+| Assistant transcript review | Creativity | Coherence | Agency | Personality | Avoidance of repetition | Continuity |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Department dispatch | 3/5 | 3/5 | 3/5 | 4/5 | 2/5 | 3/5 |
+| Maritime soundings | 3/5 | 4/5 | 3/5 | 4/5 | 3/5 | 4/5 |
+
+The office let the player open the maintenance ramp, operate the equipment cabinet, and retreat from a courier fight. The stuck tea trolley and its invoice carried through to the appeals bench, where the clerk recognized the dispute. Throughout the rest of the script, new sounds and searches repeatedly revealed another auditor, permission form, or stamped liability. At sea, the matching kiln and mooring marks connected several visits, and the damaged fourth tally suggested what might have happened to an earlier crew. Across unrelated sites, listening still tended to reveal the same metal knock and evidence of an earlier repair. The canvas recovery sling was described as useful for an injured gull, but the attempted activation only inspected it. The palette delivered different encounter types without raising either repetition score to 4/5. Keep it off by default. These ratings are from one assistant-reviewed pair of adventures and await blind human review.
+
+Repeat the candidate with the OAuth environment above, `GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE=false`, `GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR=true`, and the `RunsTwoCombatAwareAdventures` filter. Use the recorded commits to reproduce the original dialogue behavior. The original report is `chaos-codex-luna-xhigh-combat-aware-palette-1.trx`. The local review packet is under the ignored `TestResults/chaos-luna-palette-blind/transcripts` directory. It includes four anonymous transcripts with 64 planned turns each and separate recovery lines.

@@ -86,7 +86,7 @@ LmStudio__CodexTimeoutSeconds=120
 LmStudio__RetryCount=0
 ```
 
-For the repeatable local demo configuration, build the API in Release mode and run `pwsh ./scripts/start-local-luna-demo.ps1`. It starts the dashboard on port 8282 with Luna at `medium`; pass `-ReasoningEffort low` when minimum turn latency matters more than prose polish.
+For the repeatable local demo configuration, build the API in Release mode and run `pwsh ./scripts/start-local-luna-demo.ps1`. It starts the dashboard on port 8282 with the signed-in Codex CLI and `gpt-5.6-luna` at `xhigh` for the narrator and the default World Forge model profile. Pass `-ReasoningEffort low` for a shorter smoke test. World Forge still requires its remote-model and source-text permissions for campaigns authorized for remote processing. Per-operation World Forge model overrides in `.env` take precedence over its default profile.
 
 Luna at `max` is intentionally not the default. Codex guidance recommends the lowest reasoning effort that reliably handles a task; Max is meant for the hardest work where depth matters more than speed or usage. A minimal local availability probe consumed roughly 15K input tokens before its two-word response, so measure a bounded play session before considering this path for routine narration. The OpenAI-compatible and Ollama providers remain the sensible everyday choices.
 

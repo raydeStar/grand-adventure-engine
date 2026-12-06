@@ -147,6 +147,42 @@ public sealed class UnchartedDialogueFixture() : UnchartedFixture(agendas: false
 public sealed class UnchartedDialogueModelPolicyTests
 {
     [Fact]
+    public async Task LegacyDialogueKeepsTheTopicAndLimitsWorldChangesWithoutNarrativeMemory()
+    {
+        using var transport = new LegacyDialogueTransport();
+        using var client = new HttpClient(transport, disposeHandler: false);
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["FirstContact:Model:Name"] = "proposal-model",
+            ["FirstContact:Model:Endpoint"] = "https://proposal.invalid/v1/chat/completions",
+            ["FirstContact:Model:AllowRemote"] = "true",
+            ["FirstContact:Uncharted:NarrativeMemory"] = "false"
+        }).Build();
+        var model = new FirstContactModel(client, config, NullLogger<FirstContactModel>.Instance);
+        var place = new UnchartedPlace("beacon", null, "Beacon", "location", "A stone beacon.", "generated", []);
+        var scene = new UnchartedScene(place, 1, [new("iona", "npc", "Iona", "She knows the coast.", false)], [], []);
+        var input = new UnchartedInput("negotiate", "Iona", "Quiet", new("", "", "", "", "", "", ""),
+            scene, [], [], [], [], ["encounter"], [], [new("old rumor", "", "", "", "", "")],
+            "whether water runs uphill");
+
+        var blocked = await Assert.ThrowsAsync<FirstContactException>(() => model.ProposeAsync(input, default));
+        Assert.Equal(503, blocked.Status);
+        Assert.Null(transport.Body);
+        config["FirstContact:Library:AllowRemoteSourceText"] = "true";
+        Assert.Equal("encounter", (await model.ProposeAsync(input, default)).Outcome);
+
+        using var request = JsonDocument.Parse(transport.Body!);
+        var messages = request.RootElement.GetProperty("messages");
+        using var payload = JsonDocument.Parse(messages[1].GetProperty("content").GetString()!);
+        Assert.Equal(input.Dialogue, payload.RootElement.GetProperty("dialogue").GetString());
+        Assert.Equal(JsonValueKind.Null, payload.RootElement.GetProperty("narrativeMemory").ValueKind);
+        Assert.Contains("Answer the supplied topic", messages[0].GetProperty("content").GetString());
+        var entities = request.RootElement.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema")
+            .GetProperty("properties").GetProperty("entities");
+        Assert.Equal(0, entities.GetProperty("maxItems").GetInt32());
+    }
+
+    [Fact]
     public async Task CodexSourceRequestsRequireBothRemotePermissions()
     {
         using var client = new HttpClient();
@@ -219,6 +255,24 @@ public sealed class UnchartedDialogueModelPolicyTests
                 Content = JsonContent.Create(new
                 {
                     choices = new[] { new { message = new { content = """{"detail":"detail-1","delivery":"quiet"}""" } } }
+                })
+            };
+        }
+    }
+
+    private sealed class LegacyDialogueTransport : HttpMessageHandler
+    {
+        internal string? Body { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Body = await request.Content!.ReadAsStringAsync(ct);
+            const string proposal = """{"outcome":"encounter","name":"","description":"Iona says the tide runs down the shore.","access":"open","existingPlaceId":"","entities":[]}""";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new
+                {
+                    choices = new[] { new { message = new { content = proposal } } }
                 })
             };
         }

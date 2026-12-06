@@ -284,6 +284,8 @@ internal static class FirstContactPanel
             var hits = actual.Count(gold.Contains);
             var spans = canon.Count(entry => HasExactCitation(entry.Citation, notes, ContactCorpus.Read(setting.Id + ".md")));
             output.WriteLine($"{setting.Id}: exact fact precision {hits}/{actual.Count}, recall {hits}/{gold.Count}, source offsets {spans}/{canon.Length}.");
+            if (live && hits < gold.Count)
+                output.WriteLine($"{setting.Id}: missing original fixture tuples: {string.Join(", ", gold.Except(actual))}.");
             Assert.Equal(canon.Length, spans);
             Assert.True(live ? hits >= 7 : hits == gold.Count && hits == actual.Count, "Extraction missed the fixture gate.");
             Assert.DoesNotContain(canon, entry => entry.Subject.Contains("False Dock") || entry.Value.Contains("False Dock"));

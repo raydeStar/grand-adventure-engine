@@ -44,6 +44,24 @@ The median uses both middle observations. The p95 uses nearest rank, so with eig
 
 The new desktop browser demonstration passed both scenarios. The first exercised review, travel, NPC conversation and the shared valve from two authenticated dashboards. In the second, a fresh dashboard process connected to the same PostgreSQL instance and the second player recovered the scene and its changed valve. The Release solution suite passed 854 tests with zero failures and five gated live tests skipped. The First Contact live test passed separately twice.
 
+## Codex OAuth with Luna xhigh
+
+The same small First Contact panel uses the signed-in Codex CLI with the original public test fixtures and their synthetic restricted notes. The restricted designation is part of the permission test. Run it against the disposable integration database.
+
+```powershell
+codex login status
+$env:GAE_FIRST_CONTACT_LIVE_PROVIDER = 'CodexCli'
+$env:GAE_FIRST_CONTACT_LIVE_MODEL = 'gpt-5.6-luna'
+$env:GAE_FIRST_CONTACT_REASONING_EFFORT = 'xhigh'
+$env:GAE_FIRST_CONTACT_ALLOW_REMOTE = 'true'
+$env:GAE_FIRST_CONTACT_ALLOW_REMOTE_SOURCE_TEXT = 'true'
+dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~TwoUniversesUseTheConfiguredModel --logger 'trx;LogFileName=first-contact-luna.trx'
+```
+
+The first run completed Lantern Weir with 9/9 gold tuples and exact citations. Glass Choir matched 8/9 gold tuples with 8/8 exact citations and generated the expected scene. It failed the positive grant assertion because the restricted fact was unavailable after both grants. The earlier denial, spoiler and forged-claim assertions passed. Eight requests used 104,563 input and 1,310 output tokens, with a 5.4 s median and 11.6 s p95. The initial result is retained as `first-contact-codex-luna-xhigh-1.trx`.
+
+The revised extractor explicitly preserves invented words and maps a stated fictional secret to a direct fact. The follow-up matched all 18 gold tuples and all 18 citation ranges. Both generated locations matched the setting, survived alias and name revisits, and passed the cross-campaign and spoiler assertions, including disclosure after both grants and denial after revocation. Neither source injection supplied a forged claim. The eight requests used 109,025 input and 1,268 output tokens, with a 5.2 s median and 11.7 s p95. The report is `first-contact-codex-luna-xhigh-2.trx`. The follow-up is one run of the small First Contact panel. The larger archive corpus results remain in the [Great Library evaluation](GREAT-LIBRARY-EVAL.md).
+
 ## Legacy browser checks
 
 The feature-off rerun matched the original [dashboard baseline](TEST-BASELINE.md). Functional checks were 34/36 with the same Co-DM timeouts after SignalR disconnection on desktop and mobile. Visual checks were 1/6 with the same portal, player workspace and desktop admin screenshot mismatches. The two new browser scenarios passed independently of these existing failures.
