@@ -121,7 +121,8 @@ public sealed partial class FirstContactStore
             await BumpPlaceAsync(c, tx, campaign, request.Place, ct);
             if (uncharted.AgendasEnabled && request is { Kind: "feature", Active: true } &&
                 scene.Scene.Entities.Any(entity => entity.Id == request.Target && !entity.Active))
-                effect = await ApplyAgendaProgressAsync(c, tx, campaign, request.Place, request.Target, effect, advanceClock: false, ct);
+                effect = await ApplyAgendaProgressAsync(c, tx, campaign, request.Place, request.Target,
+                    resolvedBy: "", effect, advanceClock: false, ct);
             var updated = await UnchartedSnapshotAsync(c, tx, campaign, request.Actor, ct);
             var turn = new UnchartedTurn(Guid.NewGuid(), request.Place, scene.Scene.Version, "GM intervention approved");
             var result = new UnchartedResult(effect.Outcome, effect.Message, request.Place, updated.Scene.Version, Rolls: effect.Rolls);

@@ -12,6 +12,10 @@
 
 Reproduce the browser cases with [the harbor demonstration](GREAT-LIBRARY.md).
 
+The offline OCR workflow was verified on an original two-page mixed PDF. The compiled library reader reported page 2 as missing text. OCRmyPDF 17.15.0 skipped the page with embedded text and recovered the scanned rule with container networking disabled. The same reader then returned the original location fact on page 1 and the recovered rule on page 2. [Offline OCR procedure](GREAT-LIBRARY.md#prepare-a-scanned-pdf-offline)
+
+The follow-up Debug suite passed 888 tests with 16 opt-in or unavailable-backend tests skipped. Both Great Library Chromium scenarios passed again, including recovery of the reviewed claim and shared change after restart. The direct and transitive NuGet check reported no vulnerable packages across the nine solution projects.
+
 ## Browser baseline
 
 The legacy Co-DM disconnect timeouts and the unrelated dashboard screenshot differences are documented in the [browser baseline](TEST-BASELINE.md). This verification ran the two new Great Library cases. Their result applies to the First Contact import, review, exploration, and restart flow exercised here.

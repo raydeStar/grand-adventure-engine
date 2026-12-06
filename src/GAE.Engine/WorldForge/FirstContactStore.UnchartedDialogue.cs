@@ -9,15 +9,17 @@ public sealed partial class FirstContactStore
 
     private async Task<GroundedReply> PlanGroundedReplyAsync(GaeDbContext db, long epoch, string voice,
         UnchartedPersonality personality, UnchartedScene scene, UnchartedEntity speaker, string topic,
-        IReadOnlyList<ContactEntry> evidence, CancellationToken ct)
+        IReadOnlyList<ContactEntry> evidence, string? fulfilledFixture, CancellationToken ct)
     {
-        var details = evidence.Select(DescribeClaim)
+        var available = evidence.Select(DescribeClaim)
             .Concat(scene.Entities.Take(8).Select(entity => entity.Kind == "feature"
                 ? $"{entity.Name} is {(entity.Active ? "active" : "inactive")}. {entity.Description}"
                 : $"{entity.Name} is here. {entity.Description}"))
             .Concat((scene.Agendas ?? []).Where(agenda => agenda.Npc == speaker.Name && agenda.Stage != "resolved")
-                .Select(agenda => $"\"I'd like you to activate {agenda.Fixture}.\""))
-            .Distinct(StringComparer.Ordinal)
+                .Select(agenda => $"\"I'd like you to activate {agenda.Fixture}.\""));
+        if (fulfilledFixture is not null)
+            available = available.Prepend($"\"Thank you for activating {fulfilledFixture} for me.\"");
+        var details = available.Distinct(StringComparer.Ordinal)
             .Select((detail, index) => new ContactChoice($"detail-{index + 1}", detail))
             .ToArray();
 

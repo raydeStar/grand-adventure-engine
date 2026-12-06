@@ -38,7 +38,7 @@ public sealed partial class FirstContactStore
     }
 
     private Task<TurnEffect> AdvanceAgendasAsync(NpgsqlConnection c, NpgsqlTransaction tx, string campaign,
-        WorldSnapshot current, WorldIntent intent, TurnEffect effect, CancellationToken ct)
+        string actor, WorldSnapshot current, WorldIntent intent, TurnEffect effect, CancellationToken ct)
     {
         if (!uncharted.AgendasEnabled || intent.Kind is WorldIntentKind.Look or WorldIntentKind.Inspect ||
             effect.Outcome is "observed" or "pending-review")
@@ -46,17 +46,18 @@ public sealed partial class FirstContactStore
 
         var activated = intent.Kind == WorldIntentKind.Activate && effect.Outcome == "changed" &&
             MatchEntity(current, intent) is { Kind: "feature", Active: false } feature ? feature.Id : "";
-        return ApplyAgendaProgressAsync(c, tx, campaign, current.Current.Place.Id, activated, effect, advanceClock: true, ct);
+        return ApplyAgendaProgressAsync(c, tx, campaign, current.Current.Place.Id, activated, actor, effect, advanceClock: true, ct);
     }
 
     private static async Task<TurnEffect> ApplyAgendaProgressAsync(NpgsqlConnection c, NpgsqlTransaction tx, string campaign,
-        string place, string activated, TurnEffect effect, bool advanceClock, CancellationToken ct)
+        string place, string activated, string resolvedBy, TurnEffect effect, bool advanceClock, CancellationToken ct)
     {
         var updates = await ReadAsync(c, tx, """
             WITH changed AS (
                 UPDATE uc_agenda SET
                     remaining=CASE WHEN $4 THEN GREATEST(remaining-1,0) ELSE remaining END,
-                    stage=CASE WHEN fixture=$3 THEN 'resolved' WHEN remaining<=1 THEN 'urgent' ELSE stage END
+                    stage=CASE WHEN fixture=$3 THEN 'resolved' WHEN remaining<=1 THEN 'urgent' ELSE stage END,
+                    resolved_by=CASE WHEN fixture=$3 THEN NULLIF($6,'') ELSE resolved_by END
                 WHERE campaign=$1 AND place=$2 AND npc<>$5
                     AND (($4 AND stage='open') OR (stage<>'resolved' AND fixture=$3))
                 RETURNING npc,fixture,stage
@@ -66,7 +67,7 @@ public sealed partial class FirstContactStore
             JOIN uc_entity f ON f.campaign=$1 AND f.id=a.fixture
             WHERE a.stage<>'open' ORDER BY a.npc
             """, r => (Npc: r.GetString(0), Fixture: r.GetString(1), Resolved: r.GetString(2) == "resolved"),
-            ct, campaign, place, activated, advanceClock, effect.NewAgendaNpc ?? "");
+            ct, campaign, place, activated, advanceClock, effect.NewAgendaNpc ?? "", resolvedBy);
         if (updates.Count == 0)
             return effect;
         if (effect.Outcome != "changed")
@@ -76,4 +77,11 @@ public sealed partial class FirstContactStore
             : $"{update.Npc} is urgently waiting for {update.Fixture} to be activated."));
         return effect with { Message = $"{effect.Message} {summary}", Summary = $"{effect.Summary} {summary}" };
     }
+
+    private static Task<string?> ReadFulfilledFixtureAsync(NpgsqlConnection c, string campaign, string npc, string actor,
+        CancellationToken ct)
+        => SingleAsync(c, null, """
+            SELECT f.shape->>'name' FROM uc_agenda a JOIN uc_entity f ON (f.campaign,f.id)=(a.campaign,a.fixture)
+            WHERE a.campaign=$1 AND a.npc=$2 AND a.stage='resolved' AND a.resolved_by=$3
+            """, reader => reader.GetString(0), ct, campaign, npc, actor);
 }

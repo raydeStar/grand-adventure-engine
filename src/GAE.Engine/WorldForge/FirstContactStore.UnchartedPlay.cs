@@ -98,8 +98,10 @@ public sealed partial class FirstContactStore
             var modelScene = uncharted.AgendasEnabled ? await AttachAgendasAsync(c, campaign, scene.Scene, ct) : scene.Scene;
             if (speaker is not null && uncharted.GroundedDialogueEnabled)
             {
+                var fulfilledFixture = uncharted.AgendasEnabled
+                    ? await ReadFulfilledFixtureAsync(c, campaign, speaker.Id, actor, ct) : null;
                 groundedReply = await PlanGroundedReplyAsync(db, state.Epoch, state.Voice, profile, modelScene,
-                    speaker, intent.Dialogue!, context, ct);
+                    speaker, intent.Dialogue!, context, fulfilledFixture, ct);
             }
             else
             {
@@ -193,7 +195,7 @@ public sealed partial class FirstContactStore
         else
             effect = ObserveWorld(current, intent);
 
-        effect = await AdvanceAgendasAsync(c, tx, campaign, current, intent, effect, ct);
+        effect = await AdvanceAgendasAsync(c, tx, campaign, actor, current, intent, effect, ct);
         var after = await UnchartedSnapshotAsync(c, tx, campaign, actor, ct);
         var achievement = await AwardForTurnAsync(c, tx, campaign, actor, member, current, after, effect,
             appliedProposal ? proposed?.Draft.Note?.Concept : null, ct);

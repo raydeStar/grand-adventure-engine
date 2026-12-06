@@ -270,3 +270,7 @@ The local path distinguished a silent bell from an active one, read the copper p
 Enable the app option with `FirstContact__Uncharted__LocalExploration=true`. To run the five-case comparison through both arms, keep the OAuth settings above and set `GAE_UNCHARTED_LIVE_LOCAL_COMPARISON=true`, then use the `ComparesLocalExplorationInMatchedScenes` test filter.
 
 For the long matched pair use the same Release build, Codex OAuth Luna xhigh, schema transport, narrative memory and agendas off, the route director on, and scoped dialogue on in both arms. Toggle only `GAE_UNCHARTED_LIVE_LOCAL_EXPLORATION` when running `RunsTwoCombatAwareAdventures`. Limit this development comparison to one pair. Reserve repeated trials and a disjoint holdout for any claim of a stable quality gain.
+
+### A resident remembers who helped
+
+With agendas and scoped dialogue enabled, the player who genuinely fulfills a request can receive a personal acknowledgment on a later visit. A second explorer sees the same shared resolution and receives no personal credit. Five focused PostgreSQL tests passed across the agenda and dialogue suites. They covered replay, a stale action, the second explorer toggling the fixture after fulfillment, that explorer's conversation, and the original helper's conversation after a fresh dashboard host opened the database. GM completion and earlier resolutions carry no player attribution. The change was developed in Debug outside the frozen long comparison, which keeps agendas off.

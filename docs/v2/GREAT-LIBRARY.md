@@ -27,11 +27,27 @@ The first browser signs in as GM, enrolls two players, imports an HTML ledger, c
 | --- | --- |
 | `FirstContact__Model__Endpoint` and `FirstContact__Model__Name` | Use a model hosted on the dashboard's loopback interface. See the [First Contact setup](FIRST-CONTACT.md) for the baseline. |
 | `FirstContact__Models__LibraryExtraction__Endpoint` and `FirstContact__Models__LibraryExtraction__Name` | Optional overrides for the library extractor. |
+| `FirstContact__Model__Provider`, `FirstContact__Model__ReasoningEffort` | The host can use `CodexCli` with `gpt-5.6-luna` and `xhigh` for an authorized original-fixture playtest. See the [Codex launch profile](DUNGEON-SPEAKS.md#verify-on-a-private-discord-server). |
 | `FirstContact__Library__Wiki__AllowedHosts__0` | Exact permitted wiki hostname. Add numbered entries for other hosts. An empty allowlist disables external wiki fetching. |
 | `FirstContact__Library__Wiki__MaxPages` | Per-import article budget. Defaults to eight. |
 | `FirstContact__Library__Wiki__MaxBytes` | Total response budget. Defaults to 4 MiB. |
 | `FirstContact__Library__Wiki__DelayMs` | Minimum delay between article requests. Defaults to 750 ms. |
 
-Keep original and derived private campaign material in private storage and use local extraction for it. Account for the extracted text and failed or cancelled uploads in PostgreSQL backups. Only allow wiki sites you are authorized to use. Fetches observe the site's crawl rules and use direct public article URLs. For a scanned or mixed PDF, run OCR locally on the pages reported by the importer, preserve their order, and upload the searchable PDF.
+Keep original and derived private campaign material in private storage and use local extraction for it. Account for the extracted text and failed or cancelled uploads in PostgreSQL backups. Only allow wiki sites you are authorized to use. Fetches observe the site's crawl rules and use direct public article URLs.
+
+## Prepare a scanned PDF offline
+
+An image-only PDF fails with a missing-text error. A mixed PDF reports which pages lacked text. To preserve the original page order and numbering, run OCR on the whole PDF in an isolated local process that skips pages with existing text. For example, with Docker in Linux container mode, run the following from a private directory containing `scanned.pdf`. [OCRmyPDF Docker instructions](https://ocrmypdf.readthedocs.io/en/stable/docker.html) · [Skip existing text](https://ocrmypdf.readthedocs.io/en/stable/advanced.html#when-ocr-is-skipped)
+
+```powershell
+$inputPdf = (Get-Item -LiteralPath './scanned.pdf').FullName
+$outputFolder = (New-Item -ItemType Directory -Path './ocr-output').FullName
+docker run --rm --network none `
+  --mount "type=bind,source=$inputPdf,target=/input.pdf,readonly" `
+  --mount "type=bind,source=$outputFolder,target=/output" `
+  jbarlow83/ocrmypdf-alpine --mode skip --output-type pdf --optimize 0 /input.pdf /output/searchable.pdf
+```
+
+Upload `ocr-output/searchable.pdf` under the same source ID, then compare important claims and page references with the original scan before approval. Retain the original file alongside the derived PDF. The archive records the hash of the uploaded searchable copy.
 
 See the [architecture decisions](GREAT-LIBRARY-ADR.md), [verification results](GREAT-LIBRARY-EVAL.md), and [private Discord setup](DUNGEON-SPEAKS.md).

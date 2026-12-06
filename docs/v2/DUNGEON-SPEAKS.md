@@ -15,18 +15,27 @@ The scenario exercises Discord and dashboard identity, all three origin modes, p
 
 ## Verify on a private Discord server
 
-1. Provision PostgreSQL and a loopback chat-completions backend that supports JSON schema. Use private environment variables for the database connection and dashboard passwords as described in the [setup guide](../../README.md). Set `DashboardAuth__AllowRegistration=true` temporarily if the two test accounts must self-register. Start the local app on loopback.
+1. Provision PostgreSQL and use private environment variables for the database connection and dashboard passwords. Set `DashboardAuth__AllowRegistration=true` temporarily if the two test accounts need to register. For the original fictional test campaign below, verify the host's Codex OAuth sign-in and start the app on loopback. [Host setup](../setup-guide.md)
 
    ~~~powershell
+   codex login status
    $env:FirstContact__Enabled = 'true'
    $env:FirstContact__Uncharted__Enabled = 'true'
    $env:FirstContact__Uncharted__DiscordEnabled = 'true'
    $env:FirstContact__Library__Enabled = 'true'
-   $env:FirstContact__Model__Endpoint = 'http://127.0.0.1:1235/v1/chat/completions'
-   $env:FirstContact__Model__Name = '<local model identifier>'
+   $env:FirstContact__Model__Provider = 'CodexCli'
+   $env:FirstContact__Model__Name = 'gpt-5.6-luna'
+   $env:FirstContact__Model__ReasoningEffort = 'xhigh'
+   $env:FirstContact__Model__AllowRemote = 'true'
+   $env:FirstContact__Library__AllowRemoteSourceText = 'true'
+   $env:LmStudio__Provider = 'CodexCli'
+   $env:LmStudio__Model = 'gpt-5.6-luna'
+   $env:LmStudio__CodexReasoningEffort = 'xhigh'
    $env:Discord__Token = Read-Host 'Private test bot token' -MaskInput
    dotnet run --project src/GAE.Dashboard.Api --no-launch-profile --urls http://127.0.0.1:5080
    ~~~
+
+   Apply the remote flags only in a deployment whose sources and gameplay context are authorized for remote processing. For a campaign that requires local processing, configure a loopback chat-completions backend and use the original schema profile. [First Contact deployment settings](FIRST-CONTACT.md)
 
 2. In the Discord developer portal, enable **Message Content Intent** on your test bot. Add it to an invite-only server. For its private announcement channel, enable **View Channel**, **Send Messages**, **Read Message History** and **Embed Links** so it can send and reconcile delivery references. Allow DMs with the bot and turn on Developer Mode so you can copy Discord user and channel IDs. [Discord message operations](https://docs.discord.com/developers/resources/message#create-message).
 3. In the dashboard, create a First Contact campaign, enrol two dashboard accounts, and upload the original Department of Downward Mobility document. Follow the library review steps to release its setting claims. In **Uncharted Territory → GM controls**, save the campaign personality, review the starting allowances under **Starting rules**, and pin the approved rules before players begin. Under **Discord access**, link each verified Discord user ID to its dashboard account and optionally enter the announcement channel ID. [Original campaign fixture](../../tests/GAE.Integration.Tests/Fixtures/Uncharted/department-of-downward-mobility.md) · [Library review steps](GREAT-LIBRARY.md)

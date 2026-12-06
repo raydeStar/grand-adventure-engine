@@ -45,6 +45,7 @@ public sealed class UnchartedAgendaTests(UnchartedAgendaFixture host) : IClassFi
         var request = new UnchartedTurn(Guid.NewGuid(), current.Place.Id, current.Version, "activate Brass Regulator");
         var resolved = await SubmitAsync(a, campaign, request);
         const string confirmation = "Sealwright Iona's request to activate Brass Regulator is fulfilled.";
+        const string thanks = "Thank you for activating Brass Regulator for me.";
         Assert.Contains(confirmation, resolved.Message);
         Assert.DoesNotContain(agenda.Goal, resolved.Message);
         Assert.Equal(resolved, await SubmitAsync(a, campaign, request));
@@ -69,6 +70,22 @@ public sealed class UnchartedAgendaTests(UnchartedAgendaFixture host) : IClassFi
         Assert.Null((await LookAsync(restored, campaign)).Agendas);
         Assert.Equal(destination, (await PlayAsync(restored, campaign, "go regulator workshop")).SceneId);
         Assert.Equal("resolved", Assert.Single((await LookAsync(restored, campaign)).Agendas!).Stage);
+        Assert.Equal("changed", (await PlayAsync(restored, campaign, "deactivate Brass Regulator")).Outcome);
+        Assert.DoesNotContain(confirmation, (await PlayAsync(restored, campaign, "activate Brass Regulator")).Message);
+        var otherReply = await PlayAsync(restored, campaign, "Ask Sealwright Iona about my help with Brass Regulator.");
+        Assert.DoesNotContain(thanks, otherReply.Message);
+
+        using var helper = restarted.CreateClient();
+        using var helperLogin = await helper.PostAsJsonAsync("/api/dashboard/auth/login", new
+        {
+            username = GaeWebApplicationFactory.DefaultUserUsername,
+            password = GaeWebApplicationFactory.DefaultUserPassword
+        });
+        helperLogin.EnsureSuccessStatusCode();
+        FirstContactPanel.EnableWrites(helper);
+        var reply = await PlayAsync(helper, campaign, "Ask Sealwright Iona about my help with Brass Regulator.");
+        Assert.True(reply.Check?.Success);
+        Assert.Contains(thanks, reply.Message);
     }
 
     [Fact]
@@ -111,6 +128,8 @@ public sealed class UnchartedAgendaTests(UnchartedAgendaFixture host) : IClassFi
         await FirstContactPanel.PutAsync(gm, $"{campaign}/uncharted/gm/reviews/{intervention.Id}/true");
         Assert.Equal("resolved", Assert.Single((await LookAsync(a, campaign)).Agendas!).Stage);
         Assert.Null((await LookAsync(b, campaign)).Agendas);
+        var reply = await PlayAsync(a, campaign, "Ask Sealwright Iona about my help with Brass Regulator.");
+        Assert.DoesNotContain("Thank you for activating", reply.Message);
     }
 
     [Fact]
@@ -168,4 +187,12 @@ public sealed class UnchartedAgendaTests(UnchartedAgendaFixture host) : IClassFi
     }
 }
 
-public sealed class UnchartedAgendaFixture() : UnchartedFixture(agendas: true);
+public sealed class UnchartedAgendaFixture : UnchartedFixture
+{
+    public UnchartedAgendaFixture() : base(agendas: true, groundedDialogue: true)
+    {
+        Explorer.DialogueSelector = (input, _) => Task.FromResult(new UnchartedDialogueChoice(
+            input.Details.FirstOrDefault(detail => detail.Text.Contains("Thank you for activating", StringComparison.Ordinal))?.Id ?? "",
+            "plain"));
+    }
+}

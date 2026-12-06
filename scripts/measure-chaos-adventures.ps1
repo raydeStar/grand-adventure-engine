@@ -33,6 +33,8 @@ foreach ($report in $Reports) {
             throw "The turn outcomes do not match the $setting summary in $path"
         }
         $calls = @($lines -match "^ADVENTURE-USAGE $setting ")
+        $sensoryTurns = @($turns -match '^ADVENTURE-TURN [^|]+ \| [^|]+ \| [^|]+ \| (Listen|Read) ')
+        $fixtureChanges = @($turns -match '^ADVENTURE-TURN [^|]+ \| [^|]+ \| [^|]+ \| (activate|deactivate) .* \| changed \| ').Count
         $timings = @($calls | ForEach-Object {
             if ($_ -match ' took (\d+) ms') { [int] $Matches[1] }
         } | Sort-Object)
@@ -51,7 +53,11 @@ foreach ($report in $Reports) {
             Rejected = $rejected
             ExactReturns = $summary.returns
             MissedReturns = $summary.missed_returns
+            SensoryAttempts = $sensoryTurns.Count
+            SensoryObservations = @($sensoryTurns -match ' \| observed \| ').Count
+            FixtureChanges = $fixtureChanges
             DialogueAttempts = @($turns -match ' \| (Ask |Negotiate )').Count
+            SuccessfulDialogueChecks = $summary.successful_dialogue_checks
             RecoveryAttempts = $recovery.Count
             UnfinishedFights = $summary.unfinished_fights
             ModelCallsWithLog = $calls.Count
