@@ -12,8 +12,11 @@
 | 7 | Hybrid retrieval and more source adapters | Establish a lexical baseline on original queries, then evaluate each semantic, PDF, EPUB or wiki addition against relevance, spoiler, cost and operational gates. |
 | 8 | [Uncharted Territory](UNCHARTED.md) | Players can discover and revisit source-absent locations, share environmental changes, and use constrained actions with persistent consequences. The pilot explicitly tests the world-state and spoiler gates. |
 | 9 | [Generative Origins](#generative-origins) | Players can describe, randomize, or request a high-chaos origin, revise it before acceptance, and play from a persistent starting scene. Private introductions can converge into the shared campaign. The milestone is complete when starting benefits carry into the standard character sheet and gameplay through the campaign's ruleset. |
-| 10 | Dungeon Crawler Carl pilot | Authorized source material and independently reviewed mechanics are available. The first personality-driven campaign package uses the system-agnostic Origins route and passes the vertical-slice and spoiler gates. |
+| 10 | The First Descent | The Dungeon Crawler Carl pilot follows Great Library and private playtest readiness. It uses authorized material, reviewed mechanics, and the setting-agnostic Origins route as the first personality-driven campaign. Verify the import-to-play and spoiler gates with the pilot's own material. |
 | 11 | [The Dungeon Speaks](DUNGEON-SPEAKS.md) | Two authorized Discord players start privately, play together in persistent generated scenes, and hand the campaign to a GM. Verify the same character and world state from the dashboard and Discord. |
+| 12 | [The Great Library](GREAT-LIBRARY.md) | A GM imports, reviews, and releases lore from several source formats. Two players can explore the resulting world after a dashboard restart. Report retrieval and extraction quality and leakage against an independent original holdout. |
+| 13 | Chaos Theory | Compare a pacing director, persistent story threads and NPC agendas, and separate mechanical and narrative proposals against the local Qwen baseline. Run the 50-turn control and two longer adventures with diverse player decisions. Retain transcripts for blind review. |
+| 14 | System Malfunction | Exercise event-driven achievements and reward budgets in play before introducing optional audience, sponsor, and loot box systems. |
 
 ## Generative Origins
 
@@ -32,7 +35,3 @@ Players can revise or reroll a draft before committing it. The engine validates 
 Support private introductory adventures that converge into persistent shared locations. Preserve each character's identity, possessions, and committed consequences on arrival. Apply the campaign's visibility rules to private history and discoveries, and validate any change to shared state at the point of convergence.
 
 Verify all three onboarding modes, revision and reroll without changes to committed state, rejection of invalid starting benefits, and two private introductions that reach the same shared location. Exercise the core flow in an original setting. Plan Dungeon Crawler Carl as the first personality-driven implementation through a campaign profile. Other campaigns supply their own setting knowledge, personality, timeline, and rules through the same interfaces.
-
-## Later play systems
-
-Revisit sponsors, audiences, and loot boxes after the event-driven achievement and reward budgets have been exercised in play. Keep those systems optional campaign extensions.

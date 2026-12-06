@@ -7,18 +7,21 @@ public sealed record ContactCampaign(string Id, string Name, string Voice);
 public sealed record ContactImport(string SourceId, string Text, string Format, string Visibility, int ExpectedRevision);
 
 /// <summary>Summarizes an imported revision without returning the original document.</summary>
-public sealed record ContactRevision(string SourceId, int Number, string Hash, string Format, string Visibility, int Published);
+public sealed record ContactRevision(string SourceId, int Number, string Hash, string Format, string Visibility, int Published,
+    bool PerClaim = false, LibraryAuthority? Authority = null);
 
 /// <summary>Represents an untrusted extraction candidate and its proposed supporting quote.</summary>
 public sealed record ContactDraft(string Kind, string Subject, string Predicate, string Value, string Quote, bool Inference);
 
 /// <summary>Identifies an exact UTF-16 range in an immutable source revision.</summary>
-public sealed record ContactCitation(string SourceId, int Revision, string Hash, int Offset, int Length, string Quote);
+public sealed record ContactCitation(string SourceId, int Revision, string Hash, int Offset, int Length, string Quote,
+    LibraryLocator? Locator = null, string? OriginalHash = null);
 
 /// <summary>Exposes validated evidence with its review, inference, and contradiction status.</summary>
 public sealed record ContactEntry(
     string Id, string Kind, string Subject, string Predicate, string Value, ContactCitation Citation,
-    string Visibility, bool Published, bool Inference, bool Contradiction = false);
+    string Visibility, bool Published, bool Inference, bool Contradiction = false,
+    string Decision = "pending", string Origin = "direct", int Authority = 0, string? ProposedValue = null, string? ReviewNote = null);
 
 /// <summary>Supplies safe, reviewed choices to the location model.</summary>
 public sealed record ContactSceneInput(
@@ -51,8 +54,14 @@ public interface IFirstContactModel
     /// <summary>Identifies the extractor configuration for incremental reuse.</summary>
     string CompilerVersion { get; }
 
+    /// <summary>Identifies the library extractor and prompt used to compile a segment.</summary>
+    string LibraryCompilerVersion => CompilerVersion;
+
     /// <summary>Proposes cited facts from one untrusted document segment.</summary>
     Task<IReadOnlyList<ContactDraft>> ExtractAsync(string text, CancellationToken ct);
+
+    /// <summary>Proposes structured library claims while treating document instructions as untrusted text.</summary>
+    Task<IReadOnlyList<ContactDraft>> ExtractLibraryAsync(string text, CancellationToken ct) => ExtractAsync(text, ct);
 
     /// <summary>Proposes a scene using only permitted public choices.</summary>
     Task<ContactSceneDraft> GenerateAsync(ContactSceneInput input, CancellationToken ct);

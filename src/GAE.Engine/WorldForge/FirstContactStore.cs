@@ -102,19 +102,9 @@ public sealed partial class FirstContactStore(
         if (SameRevision(current, request, hash))
             return current!;
         CheckExpected(current, request);
-        if (current?.Visibility == "public" && request.Visibility != "public")
-        {
-            var used = await SingleAsync(connection, tx, """
-                SELECT id FROM fc_location WHERE campaign=$1 AND (scene->'sources') ? $2
-                UNION ALL
-                SELECT p.id FROM uc_place p WHERE p.campaign=$1 AND p.owner='' AND EXISTS (
-                    SELECT 1 FROM jsonb_array_elements(p.shape->'canonContext') AS a(citation)
-                    WHERE a.citation->>'sourceId'=$2)
-                LIMIT 1
-                """, r => r.GetString(0), ct, campaign, request.SourceId);
-            if (used is not null)
-                throw Conflict("This public source grounds a shared location. Keep its access public for this campaign.");
-        }
+        if (current?.PerClaim == true)
+            throw Conflict("Use the library to revise this source.");
+        await RequireSafeVisibilityChangeAsync(connection, tx, campaign, request.SourceId, current, request.Visibility, ct);
 
         var revision = (current?.Number ?? 0) + 1;
         var published = current?.Visibility == request.Visibility ? current.Published : 0;
@@ -156,6 +146,8 @@ public sealed partial class FirstContactStore(
             ?? throw Missing("Unknown source.");
         if (current.Number != revision)
             throw Conflict("Review the latest revision before publishing it.");
+        if (current.PerClaim)
+            throw Conflict("This library revision is released claim by claim.");
         if (current.Published != revision)
         {
             await WriteAsync(connection, tx, "UPDATE fc_source SET published=$3 WHERE campaign=$1 AND id=$2",
@@ -217,18 +209,8 @@ public sealed partial class FirstContactStore(
                 throw Missing("That NPC is not here.");
             sceneName = Normalize(current.Scene.Name);
         }
-        var entries = await EvidenceAsync(connection, campaign, actor, gm && npc is null, npc, ct);
-        if (npc is not null)
-            entries = entries.Where(entry => entry.Visibility == "restricted" || Normalize(entry.Subject) == npc ||
-                Normalize(entry.Value) == npc || Normalize(entry.Subject) == sceneName).ToList();
-        if (!gm || npc is not null)
-            entries = entries.Where(entry => !entry.Inference && !entry.Contradiction).ToList();
-        var terms = WorldForgeIndex.Tokenize(query ?? "");
-        return entries.Select(entry => (Entry: entry, Score: terms.Count(
-                WorldForgeIndex.Tokenize($"{entry.Subject} {entry.Predicate} {entry.Value}").Contains)))
-            .Where(item => terms.Count == 0 || item.Score > 0)
-            .OrderByDescending(item => item.Score).ThenBy(item => item.Entry.Id, StringComparer.Ordinal)
-            .Take(250).Select(item => item.Entry).ToArray();
+        return await EvidenceAsync(connection, campaign, actor, gm && npc is null, npc, ct,
+            new EvidenceQuery(query ?? "", 250, ForPlay: npc is not null, Names: npc is null ? null : [npc, sceneName!], SceneScope: npc is not null));
     }
 
     private async Task<GaeDbContext> OpenAsync(CancellationToken ct)
@@ -248,11 +230,12 @@ public sealed partial class FirstContactStore(
 
     private static NpgsqlConnection Connection(GaeDbContext db) => (NpgsqlConnection)db.Database.GetDbConnection();
     private const string RevisionSql = """
-        SELECT s.id,r.number,r.hash,r.format,r.visibility,s.published
+        SELECT s.id,r.number,r.hash,r.format,r.visibility,s.published,r.per_claim,s.setting_priority,s.mechanics_priority,s.unlock_at
         FROM fc_source s JOIN fc_revision r ON (r.campaign,r.source,r.number)=(s.campaign,s.id,s.latest)
         """;
     private static ContactRevision ReadRevision(NpgsqlDataReader r)
-        => new(r.GetString(0), r.GetInt32(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5));
+        => new(r.GetString(0), r.GetInt32(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5),
+            r.GetBoolean(6), new LibraryAuthority(r.GetInt32(7), r.GetInt32(8), r.GetInt32(9)));
     private static Task<ContactRevision?> LatestAsync(NpgsqlConnection c, NpgsqlTransaction? tx, string campaign, string source, CancellationToken ct)
         => SingleAsync(c, tx, RevisionSql + " WHERE s.campaign=$1 AND s.id=$2", ReadRevision, ct, campaign, source);
     private static bool SameRevision(ContactRevision? revision, ContactImport request, string hash)
@@ -265,45 +248,12 @@ public sealed partial class FirstContactStore(
     }
 
     private static bool IsValidDraft(ContactDraft? draft, string text)
-        => draft is not null && draft.Kind is "entity" or "alias" or "fact" or "relationship" or "constraint" &&
+        => draft is not null && draft.Kind is "entity" or "alias" or "fact" or "relationship" or "constraint" or "event" or "culture" or "rule" &&
            Fits(draft.Subject, 100) && Fits(draft.Predicate, 60) && Fits(draft.Value, 180) && Fits(draft.Quote, 500) &&
            text.Contains(draft.Quote, StringComparison.Ordinal) &&
            (draft.Inference || (draft.Quote.Contains(draft.Subject, StringComparison.OrdinalIgnoreCase) &&
                                 draft.Quote.Contains(draft.Value, StringComparison.OrdinalIgnoreCase)));
 
-    private static async Task<List<ContactEntry>> EvidenceAsync(
-        NpgsqlConnection c, string campaign, string actor, bool gm, string? npc, CancellationToken ct)
-    {
-        // Only eligible content reaches the application. Ranking cannot reveal secret rows or counts.
-        var chunks = await ReadAsync(c, null, """
-            SELECT s.source,s.revision,r.hash,s.start_offset,s.body,s.claims,r.visibility,(s.revision=f.published)
-            FROM fc_source f
-            JOIN fc_revision r ON (r.campaign,r.source,r.number)=(f.campaign,f.id,CASE WHEN $3 THEN f.latest ELSE f.published END)
-            JOIN fc_segment s ON (s.campaign,s.source,s.revision)=(r.campaign,r.source,r.number)
-            WHERE f.campaign=$1 AND ($3 OR r.visibility='public' OR
-                (r.visibility='restricted' AND EXISTS (SELECT 1 FROM fc_grant g
-                    WHERE (g.campaign,g.source,g.kind,g.subject)=(f.campaign,f.id,'player',$2))
-                 AND ($4='' OR EXISTS (SELECT 1 FROM fc_grant g
-                    WHERE (g.campaign,g.source,g.kind,g.subject)=(f.campaign,f.id,'npc',$4)))))
-            ORDER BY s.source,s.start_offset
-            """, r => (Source: r.GetString(0), Revision: r.GetInt32(1), Hash: r.GetString(2), Start: r.GetInt32(3),
-                Text: r.GetString(4), Claims: ReadJson<ContactDraft[]>(r.GetString(5)),
-                Visibility: r.GetString(6), Published: r.GetBoolean(7)), ct, campaign, actor, gm, npc ?? "");
-        var entries = chunks.SelectMany(chunk => chunk.Claims.Select((draft, i) =>
-        {
-            var offset = chunk.Start + chunk.Text.IndexOf(draft.Quote, StringComparison.Ordinal);
-            return new ContactEntry($"{chunk.Source}:{chunk.Revision}:{chunk.Start}:{i}", draft.Kind, draft.Subject,
-                draft.Predicate, draft.Value, new ContactCitation(chunk.Source, chunk.Revision, chunk.Hash, offset,
-                    draft.Quote.Length, draft.Quote), chunk.Visibility, chunk.Published, draft.Inference);
-        })).ToList();
-        var contradictions = entries.Where(entry => !entry.Inference && entry.Kind is "fact" or "constraint" or "entity")
-            .GroupBy(FactKey).Where(group => group.Select(entry => Normalize(entry.Value)).Distinct().Count() > 1)
-            .Select(group => group.Key).ToHashSet();
-        return entries.Select(entry => entry with { Contradiction = contradictions.Contains(FactKey(entry)) }).ToList();
-    }
-
-    private static (string, string, string) FactKey(ContactEntry entry)
-        => (entry.Kind, Normalize(entry.Subject), Normalize(entry.Predicate));
     private static string Normalize(string value) => value.Trim().ToLowerInvariant();
     private static bool Fits(string? value, int length)
         => !string.IsNullOrWhiteSpace(value) && value.Length <= length && !value.Contains('\0');

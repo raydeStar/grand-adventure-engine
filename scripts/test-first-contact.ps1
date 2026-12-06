@@ -3,6 +3,7 @@ param(
     [string] $ModelEndpoint = 'http://127.0.0.1:1235/v1/chat/completions',
     [string] $ReasoningEffort = '',
     [switch] $Uncharted,
+    [switch] $Library,
     [switch] $Scripted
 )
 
@@ -49,12 +50,15 @@ function Start-DemoDashboard([string] $Phase) {
 }
 
 function Invoke-DemoBrowser([string] $Scenario, [string] $Phase) {
-    $spec = if ($Uncharted) { 'browser-tests/uncharted.spec.js' } else { 'browser-tests/first-contact.spec.js' }
+    $spec = if ($Library) { 'browser-tests/great-library.spec.js' }
+        elseif ($Uncharted) { 'browser-tests/uncharted.spec.js' }
+        else { 'browser-tests/first-contact.spec.js' }
     & npm.cmd run test:e2e:safe -- $spec --project desktop-chromium --grep $Scenario --output (Join-Path $scratch $Phase)
     if ($LASTEXITCODE) { throw "Browser scenario failed. See the logs at $scratch." }
 }
 
-if ($Scripted -and !$Uncharted) { throw 'The scripted provider is for the Uncharted demonstration.' }
+if ($Uncharted -and $Library) { throw 'Select one demonstration per run.' }
+if ($Scripted -and !($Uncharted -or $Library)) { throw 'Select Uncharted or Library for the scripted demonstration.' }
 if (!$Scripted -and !$ModelName) { throw 'Specify -ModelName for a live model.' }
 New-Item -ItemType Directory -Path $scratch | Out-Null
 Push-Location $root
@@ -98,6 +102,7 @@ try {
         'FirstContact__Model__Name' = $ModelName
         'FirstContact__Model__ReasoningEffort' = $ReasoningEffort
         'FirstContact__Uncharted__Enabled' = $Uncharted.ToString().ToLowerInvariant()
+        'FirstContact__Library__Enabled' = $Library.ToString().ToLowerInvariant()
         'DashboardAuth__Admin__Username' = 'demo-admin'
         'DashboardAuth__Admin__Password' = $adminPassword
         'DashboardAuth__User__Username' = 'demo-reader'
@@ -112,6 +117,7 @@ try {
         PLAYWRIGHT_BASE_URL = $baseUrl
         GAE_FIRST_CONTACT_BROWSER = '1'
         GAE_UNCHARTED_BROWSER = $Uncharted.ToString().ToLowerInvariant()
+        GAE_GREAT_LIBRARY_BROWSER = $Library.ToString().ToLowerInvariant()
         GAE_UNCHARTED_BROWSER_SCRIPTED = $Scripted.ToString().ToLowerInvariant()
         GAE_FIRST_CONTACT_BROWSER_PLAYER_PASSWORD = [guid]::NewGuid().ToString('N')
         GAE_DASHBOARD_ADMIN_USERNAME = 'demo-admin'
@@ -123,12 +129,16 @@ try {
     }
     Write-Output "Demo artifacts are stored at $scratch"
     $app = Start-DemoDashboard 'first-contact'
-    $initial = if ($Uncharted) { 'plays.and.shares.an.uncharted.scene' } else { 'imports.reviewed.evidence' }
+    $initial = if ($Library) { 'reviews.a.library.upload' }
+        elseif ($Uncharted) { 'plays.and.shares.an.uncharted.scene' }
+        else { 'imports.reviewed.evidence' }
     Invoke-DemoBrowser $initial 'browser-first'
     Stop-Process -Id $app.Id
     $app.WaitForExit()
     $app = Start-DemoDashboard 'restart'
-    $resumed = if ($Uncharted) { 'recovers.the.uncharted.scene' } else { 'recovers.the.same.scene' }
+    $resumed = if ($Library) { 'restores.reviewed.claims' }
+        elseif ($Uncharted) { 'recovers.the.uncharted.scene' }
+        else { 'recovers.the.same.scene' }
     Invoke-DemoBrowser $resumed 'browser-restart'
 } finally {
     if ($null -ne $app -and !$app.HasExited) { Stop-Process -Id $app.Id }

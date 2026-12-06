@@ -12,7 +12,7 @@ namespace GAE.Dashboard.Api.Controllers;
 [Route("api/first-contact")]
 [Authorize(Policy = DashboardPolicies.UserAccess)]
 [ServiceFilter(typeof(FirstContactGate))]
-public sealed class FirstContactController(FirstContactStore store, IDashboardAuthService auth) : ControllerBase
+public sealed class FirstContactController(FirstContactStore store, IDashboardAuthService auth, IConfiguration config) : ControllerBase
 {
     private string Actor => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
     private bool Gm => User.IsInRole(DashboardRoles.Admin);
@@ -20,7 +20,13 @@ public sealed class FirstContactController(FirstContactStore store, IDashboardAu
     /// <summary>Lists available campaigns and the current operator's dashboard role.</summary>
     [HttpGet("campaigns")]
     public async Task<IActionResult> Campaigns(CancellationToken ct)
-        => Ok(new { admin = Gm, actor = Actor, campaigns = await store.CampaignsAsync(Actor, Gm, ct) });
+        => Ok(new
+        {
+            admin = Gm,
+            actor = Actor,
+            library = config.GetValue<bool>("FirstContact:Library:Enabled"),
+            campaigns = await store.CampaignsAsync(Actor, Gm, ct)
+        });
 
     /// <summary>Creates an empty campaign using the existing dashboard administrator policy.</summary>
     [HttpPost("campaigns")]
@@ -112,7 +118,8 @@ public sealed class FirstContactGate(IConfiguration config) : IAsyncActionFilter
     {
         context.HttpContext.Response.Headers.CacheControl = "no-store";
         if (!config.GetValue<bool>("FirstContact:Enabled") ||
-            context.Controller is UnchartedController && !config.GetValue<bool>("FirstContact:Uncharted:Enabled"))
+            context.Controller is UnchartedController && !config.GetValue<bool>("FirstContact:Uncharted:Enabled") ||
+            context.Controller is LibraryController && !config.GetValue<bool>("FirstContact:Library:Enabled"))
         {
             context.Result = new NotFoundResult();
             return;

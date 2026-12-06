@@ -1,0 +1,37 @@
+# The Great Library
+
+The First Contact dashboard can queue source documents, review individual claims, and release their evidence into campaign play. The library requires both `FirstContact__Enabled=true` and `FirstContact__Library__Enabled=true`. Enable Uncharted separately to use its campaign and character flow.
+
+## Run the original harbor demonstration
+
+Start Docker and run the following from the repository root in PowerShell. The demonstration uses the original Lantern Weir fixture, an isolated dashboard, temporary PostgreSQL, and a local scripted model. Install the Playwright Chromium browser with `npm run test:e2e:install` if it is missing.
+
+```powershell
+./scripts/test-first-contact.ps1 -Library -Scripted
+```
+
+The first browser signs in as GM, enrolls two players, imports an HTML ledger, corrects a claim while preserving its quote, reviews the remaining claims, and releases the source at campaign point 2. Both players travel to the same location using the name and its alias. One activates the valve and the other sees the change. A new dashboard process then opens the same database and verifies the corrected claim and the valve. The script prints its log directory and tears down the temporary server and database.
+
+## Import and release a source
+
+1. In **First Contact → Manage campaign**, create or select a campaign and enroll its dashboard accounts. The narrator voice helps set the atmosphere for generated scenes.
+2. Choose a stable source ID, its format, and a visibility level. Upload text, Markdown, HTML, PDF, or EPUB. The same source ID updates the existing source. A wiki import takes an approved HTTPS article URL and a page limit.
+3. Watch **Import activity**. A cancellation or recoverable failure keeps completed segment checkpoints for **Retry import**. A new source revision appears once the whole job has completed.
+4. Use **Review claims** on the source, then open a claim's citation to check the quote and source locator. Approve, reject, or correct the claim. Corrections retain the extracted claim and citation, and review notes remain visible to the GM.
+5. To schedule access, set **Release at point** before approving claims and advance the campaign timeline when that lore belongs in play. Sources marked **Grants required** also require a reader grant. Set setting and rules priorities separately. A higher priority wins when eligible comparable claims disagree. Equally ranked conflicts require a GM decision before they can ground play.
+6. Players can search the encyclopedia and travel to a released place by its name or a reviewed alias. First Contact supports talking to the NPC and changing the shared fixture. The Uncharted workspace also draws on eligible library evidence for origin and exploration proposals.
+
+## Private deployment settings
+
+| Setting | Purpose |
+| --- | --- |
+| `FirstContact__Model__Endpoint` and `FirstContact__Model__Name` | Use a model hosted on the dashboard's loopback interface. See the [First Contact setup](FIRST-CONTACT.md) for the baseline. |
+| `FirstContact__Models__LibraryExtraction__Endpoint` and `FirstContact__Models__LibraryExtraction__Name` | Optional overrides for the library extractor. |
+| `FirstContact__Library__Wiki__AllowedHosts__0` | Exact permitted wiki hostname. Add numbered entries for other hosts. An empty allowlist disables external wiki fetching. |
+| `FirstContact__Library__Wiki__MaxPages` | Per-import article budget. Defaults to eight. |
+| `FirstContact__Library__Wiki__MaxBytes` | Total response budget. Defaults to 4 MiB. |
+| `FirstContact__Library__Wiki__DelayMs` | Minimum delay between article requests. Defaults to 750 ms. |
+
+Keep original and derived private campaign material in private storage and use local extraction for it. Account for the extracted text and failed or cancelled uploads in PostgreSQL backups. Only allow wiki sites you are authorized to use. Fetches observe the site's crawl rules and use direct public article URLs. For a scanned or mixed PDF, run OCR locally on the pages reported by the importer, preserve their order, and upload the searchable PDF.
+
+See the [architecture decisions](GREAT-LIBRARY-ADR.md), [verification results](GREAT-LIBRARY-EVAL.md), and [private Discord setup](DUNGEON-SPEAKS.md).

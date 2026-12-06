@@ -28,5 +28,14 @@ button + button { margin-inline-start: .4rem; }
 textarea { width: min(43rem, 75vw); }
 li { margin-block: .55rem; overflow-wrap: anywhere; }
 li small { display: block; color: #bbd1bf; }
+[hidden] { display: none !important; }
+#library-jobs progress { display: block; width: min(20rem, 100%); margin-block: .35rem; accent-color: #b1dfbd; }
+#library-jobs small, #entries small { margin-block: .25rem; }
+#entry-pages { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+#entries blockquote { white-space: pre-wrap; margin-inline: .75rem; }
+.library-editor label { flex: 0 1 auto; }
+.library-editor input[type="text"] { width: min(23rem, 65vw); }
+.library-editor input[type="number"] { width: 7rem; }
+#library-file input { max-width: 75vw; }
 #status { min-height: 1.5em; }
 #status[data-error="true"] { color: #ffc3b0; }

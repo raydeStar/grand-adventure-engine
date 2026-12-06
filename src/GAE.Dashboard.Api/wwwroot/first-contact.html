@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>First Contact | Grand Adventure Engine</title>
-  <link rel="stylesheet" href="css/first-contact.css?v=1">
-  <script src="js/first-contact.js?v=2" defer></script>
+  <link rel="stylesheet" href="css/first-contact.css?v=2">
+  <script src="js/first-contact.js?v=3" defer></script>
 </head>
 <body>
   <header>
@@ -31,9 +31,17 @@
       <h2>Encyclopedia</h2>
       <form id="search">
         <label>Find a person, place or fact <input name="query" type="search" maxlength="256"></label>
+        <label id="search-source" hidden>Source <select name="source"><option value="">All sources</option></select></label>
+        <label id="search-mode" hidden>Search method <select name="mode"><option value="lexical">Term matching</option><option value="fulltext">Full text</option></select></label>
         <button>Search</button>
       </form>
+      <p id="no-entries" hidden>No matching entries.</p>
       <ul id="entries"></ul>
+      <nav id="entry-pages" aria-label="Encyclopedia pages" hidden>
+        <button type="button" id="previous-entries">Previous</button>
+        <span id="entry-range"></span>
+        <button type="button" id="next-entries">Next</button>
+      </nav>
     </section>
     <details id="gm" hidden>
       <summary>Manage campaign</summary>
@@ -50,6 +58,33 @@
           <label>Dashboard username <input name="actor" required maxlength="80"></label>
           <button>Enrol player</button>
         </form>
+        <div id="library" hidden>
+          <form id="library-import">
+            <h2>Import a library source</h2>
+            <label>Source ID <input name="Source" required maxlength="64"></label>
+            <label>Format <select name="Format">
+              <option value="markdown">Markdown</option>
+              <option value="text">Plain text</option>
+              <option value="html">HTML</option>
+              <option value="pdf">PDF</option>
+              <option value="epub">EPUB</option>
+              <option value="wiki">Public wiki</option>
+            </select></label>
+            <label>Access <select name="Visibility"><option value="gm">GM only</option><option value="restricted">Grants required</option><option value="public">Campaign members</option></select></label>
+            <label id="library-file">Document <input name="File" type="file" accept=".md,.markdown" required></label>
+            <label id="library-url" hidden>Wiki page URL <input name="Url" type="url" maxlength="1000" disabled></label>
+            <label id="library-page-limit" hidden>Maximum pages <input name="PageLimit" type="number" min="1" max="40" value="1" disabled></label>
+            <button>Queue import</button>
+          </form>
+          <h2>Import activity</h2>
+          <p id="no-jobs" hidden>No imports queued.</p>
+          <ul id="library-jobs"></ul>
+          <form id="library-clock">
+            <h2>Source release timeline</h2>
+            <label>Current point <input name="point" type="number" min="0" max="100000" required></label>
+            <button>Advance release point</button>
+          </form>
+        </div>
         <form id="import">
           <h2>Import and review a source</h2>
           <label>Source ID <input name="sourceId" required maxlength="64"></label>
@@ -58,6 +93,7 @@
           <label>Source text <textarea name="text" rows="8" required maxlength="16000"></textarea></label>
           <button>Compile draft</button>
         </form>
+        <h2>Source revisions</h2>
         <ul id="sources"></ul>
         <form id="grant">
           <h2>Restricted knowledge</h2>

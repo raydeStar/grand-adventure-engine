@@ -32,8 +32,7 @@ public sealed partial class FirstContactStore
 
         var state = await SingleAsync(connection, null, "SELECT voice,canon_epoch FROM fc_campaign WHERE id=$1",
             r => new CampaignState(r.GetString(0), r.GetInt64(1)), ct, campaign) ?? throw Missing("Unknown campaign.");
-        var all = (await EvidenceAsync(connection, campaign, "", false, null, ct))
-            .Where(entry => !entry.Inference && !entry.Contradiction).ToArray();
+        var all = await EvidenceAsync(connection, campaign, "", false, null, ct, new EvidenceQuery(query, Names: [query]));
         var aliases = all.Where(entry => entry.Kind == "alias" && Normalize(entry.Value) == query)
             .Select(entry => Normalize(entry.Subject)).ToHashSet(StringComparer.Ordinal);
         var matching = all.Where(entry => IsType(entry, "location") &&
@@ -46,10 +45,14 @@ public sealed partial class FirstContactStore
         if (await LocationAsync(connection, null, campaign, locationId, ct) is not null)
             return await EnterAsync(connection, campaign, actor, locationId, null, ct);
 
+        all = await EvidenceAsync(connection, campaign, "", false, null, ct,
+            new EvidenceQuery(Names: [location.Subject], Limit: 150));
         var atLocation = all.Where(entry => entry.Kind == "relationship" && Normalize(entry.Predicate) == "at" &&
             Normalize(entry.Value) == Normalize(location.Subject)).ToArray();
-        var npcs = TypedOccupants(all, atLocation, "npc");
-        var objects = TypedOccupants(all, atLocation, "object");
+        var peopleAndThings = atLocation.Length == 0 ? [] : await EvidenceAsync(connection, campaign, "", false, null, ct,
+            new EvidenceQuery(Names: atLocation.Select(entry => entry.Subject).Distinct().ToArray(), Limit: 150));
+        var npcs = TypedOccupants(peopleAndThings, atLocation, "npc");
+        var objects = TypedOccupants(peopleAndThings, atLocation, "object");
         var details = all.Where(entry => entry.Kind is "fact" or "constraint" &&
             Normalize(entry.Subject) == Normalize(location.Subject)).Take(12).ToArray();
         if (npcs.Length == 0 || objects.Length == 0 || details.Length == 0)
@@ -153,7 +156,7 @@ public sealed partial class FirstContactStore
     private static string LocationId(string name) => WorldForgeIndex.HashText(name)[..24];
     private static bool IsType(ContactEntry entry, string type)
         => entry.Kind == "entity" && Normalize(entry.Predicate) == "type" && Normalize(entry.Value) == type;
-    private static ContactEntry[] TypedOccupants(ContactEntry[] all, ContactEntry[] atLocation, string type)
+    private static ContactEntry[] TypedOccupants(IEnumerable<ContactEntry> all, ContactEntry[] atLocation, string type)
         => all.Where(entry => IsType(entry, type) &&
             atLocation.Any(relation => Normalize(relation.Subject) == Normalize(entry.Subject))).Take(12).ToArray();
     private static ContactChoice[] Choices(ContactEntry[] entries)

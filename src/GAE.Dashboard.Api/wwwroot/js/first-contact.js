@@ -2,15 +2,21 @@
   'use strict';
 
   const $ = id => document.getElementById(id);
-  const state = { campaign: '', admin: false, location: null, sources: [] };
+  const pageSize = 50;
+  const emptySearch = () => ({ query: '', source: '', mode: 'lexical', skip: 0 });
+  const state = {
+    campaign: '', admin: false, library: false, location: null, sources: [],
+    search: emptySearch(), searchRequest: 0, campaignView: 0, jobs: [], jobsRequest: 0, jobsTimer: null
+  };
   const path = value => encodeURIComponent(value);
   const current = suffix => '/' + path(state.campaign) + suffix;
 
   async function request(route, method = 'GET', body) {
+    const headers = { 'X-GAE-Request': 'first-contact' };
+    const multipart = body instanceof FormData;
+    if (body !== undefined && !multipart) headers['Content-Type'] = 'application/json';
     const response = await fetch('/api/first-contact' + route, {
-      method,
-      headers: { 'Content-Type': 'application/json', 'X-GAE-Request': 'first-contact' },
-      body: body === undefined ? undefined : JSON.stringify(body)
+      method, headers, body: multipart ? body : JSON.stringify(body)
     });
     if (response.status === 401) {
       window.location.assign('/');
@@ -55,7 +61,8 @@
       const button = event.submitter;
       if (button) button.disabled = true;
       try {
-        await run(Object.fromEntries(new FormData(event.currentTarget)));
+        const form = new FormData(event.currentTarget);
+        await run(Object.fromEntries(form), form);
       } catch (error) {
         report(error);
       } finally {
@@ -64,26 +71,131 @@
     });
   }
 
-  function renderEntries(id, entries) {
+  // Keep the source quote and its location visible alongside the approved interpretation.
+  function renderCitation(citation) {
+    const locator = citation.locator ?? {};
+    const reference = [
+      citation.sourceId, 'revision ' + citation.revision,
+      locator.page ? 'page ' + locator.page : '', locator.chapter,
+      locator.section && locator.section !== locator.chapter ? locator.section : '',
+      'offset ' + citation.offset + ' (length ' + citation.length + ')'
+    ].filter(Boolean).join(' · ');
+    const evidence = document.createElement('details');
+    evidence.append(element('summary', reference), element('blockquote', citation.quote));
+    if (locator.archiveEntry) evidence.append(element('small', 'EPUB entry ' + locator.archiveEntry));
+    if (locator.url) {
+      try {
+        const url = new URL(locator.url);
+        if (url.protocol === 'https:' && !url.username && !url.password) {
+          const link = element('a', 'Open cited page');
+          link.href = url.href;
+          link.referrerPolicy = 'no-referrer';
+          evidence.append(link);
+        }
+      } catch {
+        evidence.append(element('small', locator.url));
+      }
+    }
+    evidence.append(element('small', 'Extracted text SHA-256 ' + citation.hash));
+    if (citation.originalHash) evidence.append(element('small', 'Original SHA-256 ' + citation.originalHash));
+    return evidence;
+  }
+
+  // Build inline forms with accessible labels. All imported strings are rendered as text.
+  function field(form, label, name, type, value, options = {}) {
+    const wrapper = element('label', label);
+    const input = Object.assign(document.createElement('input'), { name, type, value }, options);
+    wrapper.append(input);
+    form.append(wrapper);
+    return input;
+  }
+
+  // Save an editor form against the campaign that rendered it, then refresh that view.
+  function saveEditor(form, save) {
+    const view = state.campaignView;
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (state.campaignView !== view) return;
+      const button = event.submitter;
+      if (button) button.disabled = true;
+      try {
+        await save(Object.fromEntries(new FormData(form)), view);
+      } catch (error) {
+        if (state.campaignView === view) report(error);
+      } finally {
+        if (button) button.disabled = false;
+      }
+    });
+  }
+
+  // Review one claim without altering its source text or automatically activating imported rules.
+  function claimEditor(entry) {
+    const panel = document.createElement('details');
+    panel.append(element('summary', 'Review claim'));
+    const form = document.createElement('form');
+    form.className = 'library-editor';
+    const label = element('label', 'Decision');
+    const decision = document.createElement('select');
+    decision.name = 'decision';
+    for (const [value, text] of [['pending', 'Pending'], ['approved', 'Approve'], ['rejected', 'Reject'], ['corrected', 'Correct']]) {
+      decision.append(new Option(text, value, false, value === entry.decision));
+    }
+    label.append(decision);
+    form.append(label);
+    const corrected = field(form, 'Corrected value', 'value', 'text', entry.value, { maxLength: 180 });
+    field(form, 'Review note (GM only)', 'note', 'text', entry.reviewNote ?? '', { maxLength: 400 });
+    form.append(element('button', 'Save claim'));
+    panel.append(form);
+    function updateCorrection() {
+      const correcting = decision.value === 'corrected';
+      corrected.parentElement.hidden = !correcting;
+      corrected.disabled = !correcting;
+      corrected.required = correcting;
+    }
+    decision.addEventListener('change', updateCorrection);
+    updateCorrection();
+    saveEditor(form, async (data, view) => {
+      await request(current('/library/claims/' + path(entry.id)), 'PUT', data);
+      if (state.campaignView !== view) return;
+      await loadEntries();
+      if (state.campaignView === view) status('Claim review saved.');
+    });
+    return panel;
+  }
+
+  function renderEntries(id, entries, allowReview = false) {
+    const editorialSources = new Set(state.sources.filter(source => source.perClaim).map(source => source.sourceId));
     $(id).replaceChildren(...entries.map(entry => {
       const li = element('li', [entry.subject, entry.predicate, entry.value].join(' · '));
-      const citation = entry.citation;
-      const review = entry.contradiction ? ' · Contradiction' : '';
-      const kind = entry.inference ? 'Inference' : entry.published ? 'Reviewed evidence' : 'Draft evidence';
-      li.append(element('small', kind + review + ' · ' + entry.visibility));
-      const evidence = document.createElement('details');
-      evidence.append(element('summary', citation.sourceId + ' · revision ' + citation.revision + ' · offset ' + citation.offset),
-        element('p', citation.quote), element('small', 'SHA-256 ' + citation.hash));
-      li.append(evidence);
+      const editable = allowReview && editorialSources.has(entry.citation.sourceId);
+      const basis = entry.origin === 'gm' ? 'GM decision' : entry.inference ? 'Inference' : 'Source evidence';
+      const review = editable ? entry.decision : entry.published ? 'reviewed' : 'draft';
+      const kind = entry.kind === 'rule' ? 'candidate rule' : entry.kind;
+      li.append(element('small', [kind, basis, review, entry.visibility, entry.contradiction ? 'Contradiction' : '']
+        .filter(Boolean).join(' · ')), renderCitation(entry.citation));
+      if (editable) {
+        if (entry.proposedValue != null && entry.proposedValue !== entry.value) {
+          li.append(element('small', 'Extracted value: ' + entry.proposedValue));
+        }
+        li.append(claimEditor(entry));
+      }
       return li;
     }));
   }
 
-  async function loadEntries(query = '') {
-    const campaign = state.campaign;
-    const entries = await request(current('/encyclopedia?query=' + path(query)));
-    if (campaign !== state.campaign) return;
-    renderEntries('entries', entries);
+  async function loadEntries(search = state.search) {
+    state.search = search;
+    const view = ++state.searchRequest;
+    const params = new URLSearchParams(state.library ? search : { query: search.query });
+    const route = state.library ? '/library/claims' : '/encyclopedia';
+    const entries = await request(current(route + '?' + params));
+    if (view !== state.searchRequest) return;
+    renderEntries('entries', entries, state.admin && state.library);
+    $('no-entries').hidden = entries.length > 0;
+    $('entry-pages').hidden = !state.library || (!search.skip && entries.length < pageSize);
+    $('previous-entries').disabled = !search.skip;
+    $('next-entries').disabled = entries.length < pageSize || search.skip >= 100000;
+    $('entry-range').textContent = entries.length ? (search.skip + 1) + '–' + (search.skip + entries.length) : 'No more entries';
     const places = entries.filter(entry => entry.kind === 'entity' && entry.value.toLowerCase() === 'location'
       && entry.published && entry.visibility === 'public' && !entry.inference && !entry.contradiction);
     $('places').replaceChildren(...[...new Set(places.map(entry => entry.subject))].map(name => {
@@ -144,49 +256,186 @@
     if (campaign === state.campaign) renderLocation(result.location);
   }
 
+  // Setting canon and candidate rules have independent editorial priorities.
+  function sourceAuthority(source) {
+    const panel = document.createElement('details');
+    panel.append(element('summary', 'Authority and release'));
+    const form = document.createElement('form');
+    form.className = 'library-editor';
+    const rank = { min: 0, max: 100, required: true };
+    field(form, 'Setting priority', 'setting', 'number', source.authority.setting, rank);
+    field(form, 'Rules priority', 'mechanics', 'number', source.authority.mechanics, rank);
+    field(form, 'Release at point', 'unlockAt', 'number', source.authority.unlockAt, { ...rank, max: 100000 });
+    form.append(element('button', 'Save authority'));
+    panel.append(form);
+    saveEditor(form, async (data, view) => {
+      await request(current('/library/sources/' + path(source.sourceId) + '/authority'), 'PUT',
+        { setting: Number(data.setting), mechanics: Number(data.mechanics), unlockAt: Number(data.unlockAt) });
+      if (state.campaignView !== view) return;
+      await Promise.all([loadSources(), loadEntries()]);
+      if (state.campaignView === view) status('Source authority saved.');
+    });
+    return panel;
+  }
+
   async function loadSources() {
-    const campaign = state.campaign;
+    const view = state.campaignView;
     const sources = await request(current('/sources'));
-    if (campaign !== state.campaign) return;
+    if (view !== state.campaignView) return;
     state.sources = sources;
+    const select = $('search').elements.source;
+    const selected = select.value;
+    select.replaceChildren(new Option('All sources', ''), ...sources.map(source => new Option(source.sourceId, source.sourceId)));
+    select.value = sources.some(source => source.sourceId === selected) ? selected : '';
     $('sources').replaceChildren(...sources.map(source => {
-      const label = source.published === source.number ? 'Published' : 'Awaiting review';
+      const label = source.perClaim ? 'Claim review' : source.published === source.number ? 'Published' : 'Awaiting review';
       const item = element('li', [source.sourceId, 'revision ' + source.number, source.visibility, label].join(' · '));
-      if (source.published !== source.number) {
+      if (source.perClaim && state.library) {
+        const claims = element('button', 'Review claims');
+        claims.type = 'button';
+        claims.addEventListener('click', async () => {
+          select.value = source.sourceId;
+          $('search').elements.query.value = '';
+          try {
+            await loadEntries({ ...emptySearch(), source: source.sourceId, mode: $('search').elements.mode.value });
+            $('knowledge').scrollIntoView({ block: 'start' });
+            select.focus({ preventScroll: true });
+          } catch (error) { report(error); }
+        });
+        item.append(document.createTextNode(' '), claims);
+      } else if (!source.perClaim && source.published !== source.number) {
         const publish = element('button', 'Publish reviewed revision');
         publish.addEventListener('click', async () => {
           try {
             await request(current('/sources/' + path(source.sourceId) + '/publish/' + source.number), 'PUT');
+            if (view !== state.campaignView) return;
             await Promise.all([loadSources(), loadEntries()]);
-            status('Revision published.');
+            if (view === state.campaignView) status('Revision published.');
           } catch (error) { report(error); }
         });
         item.append(document.createTextNode(' '), publish);
+      }
+      if (state.library && source.authority) item.append(sourceAuthority(source));
+      return item;
+    }));
+  }
+
+  const activeJob = job => ['queued', 'reading', 'compiling'].includes(job.status);
+
+  // Report persisted progress and use the job's durable ID for cancellation and retry.
+  function renderJobs(jobs) {
+    $('no-jobs').hidden = jobs.length > 0;
+    $('library-jobs').replaceChildren(...jobs.map(job => {
+      const item = element('li', [job.source, job.format.toUpperCase(), job.status,
+        job.revision ? 'revision ' + job.revision : ''].filter(Boolean).join(' · '));
+      if (job.total || activeJob(job)) {
+        const progress = document.createElement('progress');
+        progress.setAttribute('aria-label', 'Import progress for ' + job.source);
+        if (job.total) {
+          progress.max = job.total;
+          progress.value = job.completed;
+        }
+        item.append(progress);
+      }
+      if (job.total) item.append(element('small', job.completed + ' of ' + job.total + ' segments · ' + job.reused + ' reused'));
+      if (job.message) item.append(element('small', job.message));
+      const action = activeJob(job) ? 'cancel' : ['failed', 'cancelled'].includes(job.status) ? 'retry' : '';
+      if (action) {
+        const button = element('button', action === 'cancel' ? 'Cancel import' : 'Retry import');
+        button.type = 'button';
+        button.addEventListener('click', async () => {
+          const view = state.campaignView;
+          button.disabled = true;
+          try {
+            await request(current('/library/imports/' + path(job.id) + '/' + action), 'PUT');
+            if (view !== state.campaignView) return;
+            await loadJobs(view);
+            if (view === state.campaignView) status(action === 'cancel' ? 'Import cancelled.' : 'Import queued for retry.');
+          } catch (error) {
+            if (view === state.campaignView) report(error);
+          } finally {
+            button.disabled = false;
+          }
+        });
+        item.append(button);
       }
       return item;
     }));
   }
 
+  // Poll while imports are in flight and ignore stale responses after a campaign switch or another refresh.
+  async function loadJobs(campaignView = state.campaignView, refresh = true) {
+    clearTimeout(state.jobsTimer);
+    const sequence = ++state.jobsRequest;
+    try {
+      const jobs = await request(current('/library/imports'));
+      if (campaignView !== state.campaignView || sequence !== state.jobsRequest) return;
+      const completed = jobs.some(job => job.status === 'complete'
+        && !state.jobs.some(previous => previous.id === job.id && previous.status === 'complete'));
+      if (JSON.stringify(state.jobs) !== JSON.stringify(jobs) || !$('library-jobs').children.length) renderJobs(jobs);
+      state.jobs = jobs;
+      if (refresh && completed) {
+        await loadSources();
+        if (campaignView === state.campaignView) await loadEntries();
+      }
+    } finally {
+      if (campaignView === state.campaignView && sequence === state.jobsRequest && state.jobs.some(activeJob)) {
+        state.jobsTimer = setTimeout(() => loadJobs(campaignView).catch(report), 1500);
+      }
+    }
+  }
+
+  async function loadTimeline() {
+    const view = state.campaignView;
+    const { point } = await request(current('/library/timeline'));
+    if (view !== state.campaignView) return;
+    const input = $('library-clock').elements.point;
+    input.min = point;
+    input.value = point;
+  }
+
   async function activateCampaign(id) {
+    const view = ++state.campaignView;
+    ++state.searchRequest;
+    clearTimeout(state.jobsTimer);
     state.campaign = id;
     $('uncharted-link').href = id ? 'uncharted.html?campaign=' + path(id) : 'uncharted.html';
     state.sources = [];
+    state.jobs = [];
+    state.search = emptySearch();
     $('play').hidden = $('knowledge').hidden = $('manage').hidden = !id;
     renderLocation(null);
+    $('search').reset();
+    $('no-entries').hidden = $('entry-pages').hidden = $('no-jobs').hidden = true;
     $('entries').replaceChildren();
+    $('places').replaceChildren();
     $('sources').replaceChildren();
+    $('library-jobs').replaceChildren();
     if (!id) return;
-    const loads = [loadEntries(), look().catch(error => {
+    const loads = [look().catch(error => {
       if (!state.admin || error.status !== 404) throw error;
-      if (state.campaign === id) $('play').hidden = true;
+      if (state.campaignView === view) $('play').hidden = true;
     })];
-    if (state.admin) loads.push(loadSources());
+    if (state.admin) {
+      loads.push((async () => {
+        if (state.library) await loadJobs(view, false);
+        if (state.campaignView !== view) return;
+        await loadSources();
+        if (state.campaignView === view) await loadEntries();
+      })());
+      if (state.library) loads.push(loadTimeline());
+    } else {
+      loads.push(loadEntries());
+    }
     await Promise.all(loads);
   }
 
   async function loadCampaigns(selected) {
-    const { admin, actor, campaigns } = await request('/campaigns');
+    const { admin, actor, campaigns, library = false } = await request('/campaigns');
     state.admin = admin;
+    state.library = library;
+    $('library').hidden = $('search-source').hidden = !(admin && library);
+    $('search-mode').hidden = !library;
     $('gm').hidden = !admin;
     $('board').hidden = false;
     $('campaign').replaceChildren(...campaigns.map(campaign => {
@@ -206,7 +455,7 @@
     renderLocation(location);
     status('You arrive at ' + location.scene.name + '.');
   });
-  onForm('search', data => loadEntries(data.query));
+  onForm('search', data => loadEntries({ ...emptySearch(), ...data }));
   onForm('create', async data => {
     await request('/campaigns', 'POST', data);
     await loadCampaigns(data.id);
@@ -221,8 +470,30 @@
     const expectedRevision = state.sources.find(source => source.sourceId === sourceId)?.number ?? 0;
     status('Compiling source…');
     await request(current('/sources'), 'POST', { ...data, sourceId, expectedRevision });
-    await Promise.all([loadSources(), loadEntries()]);
+    await loadSources();
+    await loadEntries();
     status('Draft compiled. Review its encyclopedia entries before publishing.');
+  });
+  onForm('library-import', async (data, form) => {
+    const view = state.campaignView;
+    const source = data.Source.trim();
+    const revision = state.sources.find(item => item.sourceId === source)?.number ?? 0;
+    form.set('Id', newActionId());
+    form.set('Source', source);
+    form.set('ExpectedRevision', revision);
+    if (data.Format !== 'wiki') form.set('PageLimit', '1');
+    await request(current('/library/imports'), 'POST', form);
+    if (view !== state.campaignView) return;
+    $('library-import').elements.File.value = '';
+    status('Import queued for ' + source + '.');
+    await loadJobs(view);
+  });
+  onForm('library-clock', async data => {
+    const view = state.campaignView;
+    await request(current('/library/timeline'), 'PUT', { point: Number(data.point) });
+    if (view !== state.campaignView) return;
+    await Promise.all([loadTimeline(), loadEntries()]);
+    if (view === state.campaignView) status('Source release point saved.');
   });
   onForm('grant', async data => {
     await request(current('/sources/' + path(data.source) + '/grant'), 'PUT',
@@ -230,6 +501,22 @@
     status('Knowledge access saved.');
   });
   $('look').addEventListener('click', () => look().catch(report));
+  $('previous-entries').addEventListener('click', () => loadEntries({ ...state.search, skip: state.search.skip - pageSize }).catch(report));
+  $('next-entries').addEventListener('click', () => loadEntries({ ...state.search, skip: state.search.skip + pageSize }).catch(report));
+  // Keep irrelevant fields out of multipart requests while constraining the file chooser to the selected format.
+  $('library-import').elements.Format.addEventListener('change', event => {
+    const format = event.target.value;
+    const wiki = format === 'wiki';
+    const form = event.target.form;
+    $('library-file').hidden = form.elements.File.disabled = wiki;
+    $('library-url').hidden = $('library-page-limit').hidden = form.elements.Url.disabled = form.elements.PageLimit.disabled = !wiki;
+    form.elements.Url.required = wiki;
+    form.elements.File.required = !wiki;
+    form.elements.File.value = '';
+    form.elements.File.accept = {
+      markdown: '.md,.markdown', text: '.txt', html: '.html,.htm', pdf: '.pdf', epub: '.epub', wiki: ''
+    }[format];
+  });
   $('campaign').addEventListener('change', event => activateCampaign(event.target.value).catch(report));
   void request('/uncharted/status').then(() => { $('uncharted-link').hidden = false; }).catch(() => {});
   void loadCampaigns().catch(report);

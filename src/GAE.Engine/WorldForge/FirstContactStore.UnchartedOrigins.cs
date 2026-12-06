@@ -39,7 +39,9 @@ public sealed partial class FirstContactStore
         var prior = await ReadOriginAsync(c, null, campaign, actor, null, ct);
         await RequireOriginDraftAsync(c, null, campaign, actor, prior, request.ExpectedRevision, ct);
         var state = await UnchartedCampaignAsync(c, campaign, ct);
-        var evidence = (await EvidenceAsync(c, campaign, "", false, null, ct))
+        var query = string.IsNullOrWhiteSpace(request.Description) ? state.Name : request.Description;
+        var evidence = (await EvidenceAsync(c, campaign, "", false, null, ct,
+                new EvidenceQuery(query, 16, IncludeConstraints: true)))
             .Where(entry => !entry.Inference && !entry.Contradiction)
             .OrderByDescending(entry => entry.Kind == "constraint").Take(15)
             .Select(entry => new ContactChoice(entry.Id, $"{entry.Subject} {entry.Predicate} {entry.Value}")).ToArray();

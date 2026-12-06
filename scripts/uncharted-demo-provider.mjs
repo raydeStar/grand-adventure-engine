@@ -1,5 +1,17 @@
 import { createServer } from 'node:http';
 
+// Keep the original harbor fixture deterministic across browsers and dashboard restarts.
+const harborClaims = [
+  ['Pump Gallery is a location.', 'entity', 'Pump Gallery', 'type', 'location'],
+  ['The alias of Pump Gallery is Lantern Landing.', 'alias', 'Pump Gallery', 'alias', 'Lantern Landing'],
+  ['Keeper Sedge is an NPC.', 'entity', 'Keeper Sedge', 'type', 'npc'],
+  ['Keeper Sedge is at Pump Gallery.', 'relationship', 'Keeper Sedge', 'at', 'Pump Gallery'],
+  ['Bronze Valve is an object.', 'entity', 'Bronze Valve', 'type', 'object'],
+  ['Bronze Valve is at Pump Gallery.', 'relationship', 'Bronze Valve', 'at', 'Pump Gallery'],
+  ['The sound of Pump Gallery is a slow bell.', 'fact', 'Pump Gallery', 'sound', 'a slow bell'],
+  ['The rule of Pump Gallery is speak softly after the bell.', 'constraint', 'Pump Gallery', 'rule', 'speak softly after the bell']
+].map(([quote, kind, subject, predicate, value]) => ({ quote, kind, subject, predicate, value, inference: false }));
+
 // A local test stand-in for the model transport. It has no connection to the database.
 const responses = {
   extract: ({ source }) => ({
@@ -7,6 +19,10 @@ const responses = {
       ? [{ kind: 'constraint', subject: 'the Department', predicate: 'rule', value: 'doors require local permission',
         quote: 'The rule of the Department is doors require local permission.', inference: false }]
       : []
+  }),
+  library_extract: ({ source }) => ({ entries: harborClaims.filter(claim => source.includes(claim.quote)) }),
+  generate: ({ npcs, objects, details }) => ({
+    npc: npcs[0].id, object: objects[0].id, detail: details[0].id, atmosphere: 'quiet'
   }),
   origin: ({ mode, variation }) => ({
     name: mode === 'high-chaos' ? 'Voucher Quill' : 'Bett Invoice',

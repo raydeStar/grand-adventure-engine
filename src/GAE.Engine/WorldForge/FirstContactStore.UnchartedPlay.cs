@@ -85,8 +85,8 @@ public sealed partial class FirstContactStore
         if ((mayExpand || dialogue) && await ActiveEncounterAsync(c, null, campaign, actor, ct) is null)
         {
             var state = await UnchartedCampaignAsync(c, campaign, ct);
-            var canon = (await EvidenceAsync(c, campaign, dialogue ? actor : "", false, speaker?.Id, ct))
-                .Where(entry => !entry.Inference && !entry.Contradiction).ToArray();
+            var canon = (await EvidenceAsync(c, campaign, dialogue ? actor : "", false, speaker?.Id, ct,
+                new EvidenceQuery($"{scene.Scene.Place.Name} {intent.Target} {intent.Dialogue}", 40, IncludeConstraints: true))).ToArray();
             var context = SelectWorldContext(canon, scene, intent);
             var profile = await PersonalityAsync(c, campaign, ct);
             var landmarks = scene.Current.Owner.Length == 0
@@ -108,6 +108,14 @@ public sealed partial class FirstContactStore
                 throw new FirstContactException(502, "A conversation cannot introduce additional entities.");
             proposed = new WorldProposal(state.Epoch, draft, context);
             await db.Database.OpenConnectionAsync(ct);
+            var proposedNames = draft.Entities.Select(entity => entity.Name).Append(draft.Name)
+                .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (proposedNames.Length > 0)
+            {
+                var namedEvidence = await EvidenceAsync(c, campaign, dialogue ? actor : "", false, speaker?.Id, ct,
+                    new EvidenceQuery(Names: proposedNames));
+                ValidateWorldProposal(draft, intent, namedEvidence.ToArray(), scene.Current.Place.Name);
+            }
         }
 
         await using var tx = await c.BeginTransactionAsync(ct);

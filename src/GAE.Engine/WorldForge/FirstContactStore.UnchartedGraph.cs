@@ -77,7 +77,7 @@ public sealed partial class FirstContactStore
         await using var db = await OpenAsync(ct);
         var c = Connection(db);
         var evidenceState = await UnchartedCampaignAsync(c, campaign, ct);
-        var canon = await EvidenceAsync(c, campaign, "", false, null, ct);
+        var canon = await EvidenceAsync(c, campaign, "", false, null, ct, new EvidenceQuery(Names: [fact.Subject]));
         if (canon.Any(entry => !entry.Inference && entry.Kind is "fact" or "constraint" or "entity" &&
             WorldKey(entry.Subject) == WorldKey(fact.Subject) && WorldKey(entry.Predicate) == WorldKey(fact.Predicate) &&
             WorldKey(entry.Value) != WorldKey(fact.Value)))
