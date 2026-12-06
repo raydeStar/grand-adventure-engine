@@ -22,4 +22,6 @@
 
 **Local exploration evidence** — A matched development panel delivered four of five local behaviors with the new contract and zero under the generic proposal contract. All three sensory replies left the shared scene unchanged. Search still missed the playable feature check. [Local comparison](../CHAOS-THEORY.md#local-exploration-comparison)
 
-**Next action** — Compare the local exploration contract on the combat-aware long panel with the route director and scoped dialogue fixed in both arms. Inspect usable discoveries and permission or repair motifs in the full transcripts.
+**Long local exploration evidence** — All 25 candidate sensory turns became observations, and validation rejections fell from five to two. Fixture changes fell from five to three. Office repetition avoidance stayed at 2/5, and maritime repetition avoidance fell from 3/5 to 2/5 in this pair. Quiet or unchanged surroundings took the place of many repeated auditors and repair clues. Keep the experiment opt-in. [Long matched results](../CHAOS-THEORY.md#long-adventures-with-local-exploration)
+
+**Next action** — Test whether a world with persistent objectives and usable clues sustains distinct decisions across visits. Keep the existing matched transcripts as the reference, and score whether an early action changes the later options that the explorer can actually take.

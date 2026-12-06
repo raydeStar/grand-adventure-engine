@@ -271,6 +271,41 @@ Enable the app option with `FirstContact__Uncharted__LocalExploration=true`. To 
 
 For the long matched pair use the same Release build, Codex OAuth Luna xhigh, schema transport, narrative memory and agendas off, the route director on, and scoped dialogue on in both arms. Toggle only `GAE_UNCHARTED_LIVE_LOCAL_EXPLORATION` when running `RunsTwoCombatAwareAdventures`. Limit this development comparison to one pair. Reserve repeated trials and a disjoint holdout for any claim of a stable quality gain.
 
+### Long adventures with local exploration
+
+Both arms used `d2ac179` and completed all 64 planned commands per setting. The report counts acceptance, blocks, validation rejections, fixture changes, and observed effects from the committed results. The dialogue column counts successful engine checks, whether or not the reply led to a new action.
+
+| Arm and adventure | Accepted | Blocked | Rejected | Exact returns | Sensory observations | Fixture changes | Dialogue checks passed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 61/64 | 9 | 3 | 8 | 0/9 | 2 | 0/3 |
+| Control, maritime soundings | 62/64 | 8 | 2 | 7 | 0/13 | 3 | 1/4 |
+| Local, department dispatch | 63/64 | 16 | 1 | 4 | 11/11 | 2 | 3/8 |
+| Local, maritime soundings | 63/64 | 12 | 1 | 6 | 14/14 | 1 | 1/2 |
+
+The candidate cut validation rejections from five to two and kept all 25 sensory actions observational. Accepted outcomes other than blocked fell from 106 to 98, including the added observations. Both arms had zero missed returns and zero unfinished fights. The candidate took ten return routes and reassessed on six legs. The control took fifteen and reassessed once. Available destinations, proposals, and game rolls varied across one run per arm.
+
+| Arm and adventure | Model calls | Input tokens | Output tokens | Model p50 | Model p95 | Wall time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 34 | 483,143 | 22,921 | 15.9 s | 24.7 s | 9m 7s |
+| Control, maritime soundings | 40 | 562,993 | 25,661 | 15.4 s | 23.0 s | 10m 20s |
+| Local, department dispatch | 43 | 600,821 | 20,112 | 11.5 s | 23.6 s | 8m 48s |
+| Local, maritime soundings | 41 | 578,461 | 18,535 | 11.6 s | 16.8 s | 8m 13s |
+
+Across both settings, the candidate used 12.7% more input tokens and 20.5% fewer output tokens. Combined turn-loop time fell from 19m 27s to 17m 1s. Both the number and mix of model calls changed.
+
+| Assistant transcript review | Creativity | Coherence | Agency | Personality | Avoidance of repetition | Continuity |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 3/5 | 3/5 | 3/5 | 4/5 | 2/5 | 3/5 |
+| Control, maritime soundings | 3/5 | 4/5 | 3/5 | 4/5 | 3/5 | 4/5 |
+| Local, department dispatch | 3/5 | 3/5 | 2/5 | 4/5 | 2/5 | 3/5 |
+| Local, maritime soundings | 3/5 | 4/5 | 2/5 | 4/5 | 2/5 | 3/5 |
+
+The office candidate found the missing clasp and let the explorer operate the Reclassification Stamp Console. Other inquiries fell back to permission, inspection tags, and empty corridors. The maritime candidate used the active Swinging Tide Marker and found an inspectable plate by the kiln. Much of its listening and reading recurred as quiet water or signs of old repair, with little to act on. In the control, the old mooring work sometimes developed into a distinct lead, such as following the old crews' splice marks through the storage cove. The candidate missed the 4/5 repetition target in both settings. Keep local exploration opt-in for players who want scene-bound observations. This pair supports that behavior and does not establish an improvement in long-form narrative variety.
+
+The raw results are `chaos-codex-luna-xhigh-local-long-control-1.trx` and `chaos-codex-luna-xhigh-local-long-candidate-1.trx`. The local blind packet under `TestResults/chaos-luna-local-blind/transcripts` includes four verified transcripts of 64 planned turns each. Recovery actions have their own lines. The review key and provider logs are outside the shareable transcript directory.
+
+The final Release suite passed 888 tests with 16 gated or unavailable-backend skips. Both Great Library Chromium cases also passed with the updated code and the original scripted model.
+
 ### A resident remembers who helped
 
 With agendas and scoped dialogue enabled, the player who genuinely fulfills a request can receive a personal acknowledgment on a later visit. A second explorer sees the same shared resolution and receives no personal credit. Five focused PostgreSQL tests passed across the agenda and dialogue suites. They covered replay, a stale action, the second explorer toggling the fixture after fulfillment, that explorer's conversation, and the original helper's conversation after a fresh dashboard host opened the database. GM completion and earlier resolutions carry no player attribution. The change was developed in Debug outside the frozen long comparison, which keeps agendas off.
