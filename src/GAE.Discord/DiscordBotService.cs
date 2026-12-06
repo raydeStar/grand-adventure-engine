@@ -5,6 +5,7 @@ using GAE.Core.Interfaces;
 using GAE.Core.Models;
 using GAE.Core.Registry;
 using GAE.Engine.Configuration;
+using GAE.Engine.WorldForge;
 using GAE.Engine.Worlds;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -32,7 +33,7 @@ public class DiscordBotService : IHostedService, IDiscordNotifier
     private readonly string _sessionsPath;
     private readonly IServiceScopeFactory? _unchartedScopes;
     private readonly CancellationTokenSource _unchartedStop = new();
-    private Task? _announcementPump;
+    private Task? _notificationPump;
 
     // Creation sessions keyed by Discord user ID
     private readonly Dictionary<ulong, AiCreationSession> _creationSessions = [];
@@ -93,7 +94,7 @@ public class DiscordBotService : IHostedService, IDiscordNotifier
         await _client.LoginAsync(TokenType.Bot, _token);
         await _client.StartAsync();
         if (_unchartedScopes is not null)
-            _announcementPump = PumpUnchartedAnnouncementsAsync(_unchartedStop.Token);
+            _notificationPump = PumpUnchartedNotificationsAsync(_unchartedStop.Token);
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
@@ -101,8 +102,8 @@ public class DiscordBotService : IHostedService, IDiscordNotifier
         _logger.LogInformation("Discord bot shutting down — persisting {Count} creation session(s)", _creationSessions.Count);
         PersistCreationSessions();
         await _unchartedStop.CancelAsync();
-        if (_announcementPump is not null)
-            await _announcementPump.WaitAsync(cancellationToken);
+        if (_notificationPump is not null)
+            await _notificationPump.WaitAsync(cancellationToken);
         await _client.StopAsync();
     }
 
@@ -416,7 +417,7 @@ public class DiscordBotService : IHostedService, IDiscordNotifier
         }
     }
 
-    private async Task PumpUnchartedAnnouncementsAsync(CancellationToken ct)
+    private async Task PumpUnchartedNotificationsAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
         try
@@ -429,11 +430,11 @@ public class DiscordBotService : IHostedService, IDiscordNotifier
                 {
                     await using var scope = _unchartedScopes!.CreateAsyncScope();
                     await scope.ServiceProvider.GetRequiredService<UnchartedDiscordDispatcher>()
-                        .DeliverSharedEventsAsync(new SocketUnchartedGateway(_client), ct);
+                        .DeliverAsync(new SocketUnchartedGateway(_client), ct);
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {
-                    _logger.LogWarning("Expedition announcement delivery failed ({ExceptionType}).", error.GetType().Name);
+                    _logger.LogWarning("Expedition notification delivery failed ({ExceptionType}).", error.GetType().Name);
                 }
             }
         }
@@ -442,12 +443,30 @@ public class DiscordBotService : IHostedService, IDiscordNotifier
 
     private sealed class SocketUnchartedGateway(DiscordSocketClient client, SocketDMChannel? direct = null) : IUnchartedDiscordGateway
     {
-        public async Task SendAsync(ulong channel, string text, CancellationToken ct)
+        public async Task<ulong> EnsureSentAsync(UnchartedDiscordDelivery delivery, CancellationToken ct)
         {
-            var target = direct?.Id == channel ? (IMessageChannel)direct : client.GetChannel(channel) as SocketTextChannel;
+            var options = new RequestOptions { CancelToken = ct };
+            var channel = direct?.Id == delivery.Channel ? direct
+                : client.GetChannel(delivery.Channel) ?? await ((IDiscordClient)client).GetChannelAsync(delivery.Channel, options: options);
+            IMessageChannel? target = delivery.Sender is { } sender
+                ? channel is IDMChannel dm && dm.Recipient.Id == sender ? dm : null
+                : channel as ITextChannel;
             if (target is null)
-                throw new InvalidOperationException("The Discord announcement channel is unavailable.");
-            await target.SendMessageAsync(text, options: new RequestOptions { CancelToken = ct }, allowedMentions: AllowedMentions.None);
+                throw new InvalidOperationException("The intended Discord destination is unavailable.");
+            var marker = $"GAE delivery {delivery.Id:N}";
+            if (delivery.Attempt > 1)
+            {
+                await foreach (var batch in target.GetMessagesAsync(limit: 50, options: options).WithCancellation(ct))
+                {
+                    var receipt = batch.FirstOrDefault(message => message.Author.Id == client.CurrentUser.Id
+                        && message.Embeds.Any(embed => embed.Footer?.Text == marker));
+                    if (receipt is not null)
+                        return receipt.Id;
+                }
+            }
+            var sent = await target.SendMessageAsync(delivery.Body, embed: new EmbedBuilder().WithFooter(marker).Build(),
+                options: options, allowedMentions: AllowedMentions.None);
+            return sent.Id;
         }
     }
 

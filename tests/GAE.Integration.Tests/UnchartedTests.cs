@@ -3,8 +3,10 @@ using System.Net.Http.Json;
 using GAE.Core.Interfaces;
 using GAE.Core.Models;
 using GAE.Discord;
+using GAE.Engine.Data;
 using GAE.Engine.WorldForge;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -345,14 +347,79 @@ public sealed class UnchartedTests(UnchartedFixture host, ITestOutputHelper outp
             => FirstContactPanel.GetAsync<UnchartedSheet>(client, $"{campaign}/uncharted/sheet");
     }
 
+    [Fact]
+    public async Task DiscordOutboxReconcilesAnExpiredLeaseAndRetriesAFailedChunkInOrder()
+    {
+        const ulong message = 2000700, channel = 7700, sender = 7701;
+        const string first = "A private note was accepted before the worker stopped.";
+        const string second = "The next private page is still due.";
+        using var initialized = host.CreateClient();
+        await using var originalScope = host.Services.CreateAsyncScope();
+        var store = originalScope.ServiceProvider.GetRequiredService<FirstContactStore>();
+        var dbFactory = originalScope.ServiceProvider.GetRequiredService<IDbContextFactory<GaeDbContext>>();
+        var gateway = new FakeExpeditionGateway { FailOnceBeforeSend = second };
+        await store.QueueDiscordReplyAsync(message, channel, sender, [first, second], default);
+        await store.QueueDiscordReplyAsync(message, channel, sender, ["A duplicate would alter the receipt."], default);
+
+        var crash = Assert.IsType<UnchartedDiscordDelivery>(await store.LeaseDiscordDeliveryAsync(default));
+        Assert.Equal(sender, crash.Sender);
+        Assert.Equal(first, crash.Body);
+        Assert.Equal(1, crash.Attempt);
+        Assert.Null(await store.LeaseDiscordDeliveryAsync(default));
+        var sent = await gateway.EnsureSentAsync(crash, default);
+
+        await using var database = await dbFactory.CreateDbContextAsync();
+        var expired = await database.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE uc_discord_delivery SET lease_until=clock_timestamp() WHERE id={crash.Id}");
+        Assert.Equal(1, expired);
+        using var restarted = host.WithWebHostBuilder(_ => { });
+        using var restored = restarted.CreateClient();
+        await DrainAsync();
+        Assert.Equal((channel, first), Assert.Single(gateway.Messages));
+        var receiptRecorded = await database.Database.SqlQuery<bool>($"""
+            SELECT delivered_at IS NOT NULL AND attempts=2 AND provider_message={sent.ToString()} AND body='' AS "Value"
+            FROM uc_discord_delivery WHERE id={crash.Id}
+            """).SingleAsync();
+        Assert.True(receiptRecorded);
+        var retryScheduled = await database.Database.SqlQuery<bool>($"""
+            SELECT delivered_at IS NULL AND lease IS NULL AND attempts=1 AND last_error='IOException'
+                AND next_attempt>clock_timestamp() AS "Value"
+            FROM uc_discord_delivery WHERE source_message={(decimal)message} AND part=1
+            """).SingleAsync();
+        Assert.True(retryScheduled);
+
+        var due = await database.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE uc_discord_delivery SET next_attempt=clock_timestamp()
+            WHERE source_message={(decimal)message} AND part=1
+            """);
+        Assert.Equal(1, due);
+        await Task.WhenAll(DrainAsync(), DrainAsync());
+        Assert.Equal([(channel, first), (channel, second)], gateway.Messages);
+
+        async Task DrainAsync()
+        {
+            await using var scope = restarted.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<UnchartedDiscordDispatcher>().DeliverAsync(gateway, default);
+        }
+    }
+
     private sealed class FakeExpeditionGateway : IUnchartedDiscordGateway
     {
         public System.Collections.Concurrent.ConcurrentQueue<(ulong Channel, string Text)> Messages { get; } = new();
+        public string? FailOnceBeforeSend { get; init; }
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, ulong> _receipts = new();
+        private long _sequence;
 
-        public Task SendAsync(ulong channel, string text, CancellationToken ct)
+        public Task<ulong> EnsureSentAsync(UnchartedDiscordDelivery delivery, CancellationToken ct)
         {
-            Messages.Enqueue((channel, text));
-            return Task.CompletedTask;
+            if (delivery.Body == FailOnceBeforeSend && delivery.Attempt == 1)
+                throw new IOException("Simulated communication failure.");
+            if (_receipts.TryGetValue(delivery.Id, out var receipt))
+                return Task.FromResult(receipt);
+            receipt = (ulong)Interlocked.Increment(ref _sequence);
+            if (_receipts.TryAdd(delivery.Id, receipt))
+                Messages.Enqueue((delivery.Channel, delivery.Body));
+            return Task.FromResult(_receipts[delivery.Id]);
         }
     }
 

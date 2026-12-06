@@ -8,6 +8,10 @@ Both existing Uncharted desktop scenarios passed, including the recovery scenari
 
 No private Discord server was contacted during verification. The [playtest guide](DUNGEON-SPEAKS.md) gives the manual gateway check.
 
+## Durable delivery regression
+
+The Uncharted integration panel passed 6/6 after the delivery queue change. The new case leased a private reply chunk, let the fake provider accept it, and restarted the host without recording the acknowledgment. Recovery found the existing receipt and delivered the next chunk only after its simulated transport failure and retry. Concurrent workers delivered the original two chunks in order. The existing Discord playthrough continued to award gameplay changes once under duplicate gateway events. The full Release suite passed 871 tests with eight gated skips.
+
 ## Continuous and retained live benchmarks
 
 The matched 50-turn route panel uses the original Department of Downward Mobility, a single stateful campaign per run, the same ten route names and 20 model proposal calls. Each loop follows a route, looks, searches, looks again and returns along its committed edge when it moved. None of the runs reset context between turns. The first candidate added memory and structured notes. The revision shortened the memory to six eligible notes and treats same-kind recurring entities as existing participants. Rejected proposals stay in the transcript with their status.

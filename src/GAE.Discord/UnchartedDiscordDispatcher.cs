@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using GAE.Engine.WorldForge;
+using Microsoft.Extensions.Logging;
 
 namespace GAE.Discord;
 
@@ -11,19 +12,20 @@ public sealed record UnchartedDiscordMessage(ulong Id, ulong Sender, ulong Chann
 /// <summary>Separates the Discord gateway from persistence and gameplay so delivery can be tested locally.</summary>
 public interface IUnchartedDiscordGateway
 {
-    /// <summary>Sends an unmentioned message through the selected Discord channel.</summary>
-    Task SendAsync(ulong channel, string text, CancellationToken ct);
+    /// <summary>Returns the provider receipt for a message, reconciling a prior attempt before resending.</summary>
+    Task<ulong> EnsureSentAsync(UnchartedDiscordDelivery delivery, CancellationToken ct);
 }
 
 /// <summary>Routes Discord direct messages through the same campaign and character APIs as the dashboard.</summary>
-public sealed class UnchartedDiscordDispatcher(FirstContactStore store, IUnchartedGameMaster game)
+public sealed class UnchartedDiscordDispatcher(FirstContactStore store, IUnchartedGameMaster game,
+    ILogger<UnchartedDiscordDispatcher> logger)
 {
     private const string Help = "`join <campaign>` chooses a campaign the GM linked to you.\n" +
         "`origin described <idea>`, `origin random`, `origin high-chaos`, `reroll`, `accept <revision>` start a private adventure.\n" +
         "`sheet`, `inventory`, `map`, and `journal` summarize your progress. Speak naturally to act. " +
         "Try `look`, `go through <passage>`, `talk to <name>`, `attack <creature>`, `equip <item>`, or `use <item>`.";
 
-    /// <summary>Handles a private message and delivers at most one reply per Discord message ID.</summary>
+    /// <summary>Handles a private message and queues one durable reply per Discord message ID.</summary>
     public async Task<bool> ReceiveAsync(UnchartedDiscordMessage message, IUnchartedDiscordGateway gateway, CancellationToken ct)
     {
         if (!message.IsDirect || message.Sender == 0 || message.Id == 0 || message.Channel == 0)
@@ -36,35 +38,53 @@ public sealed class UnchartedDiscordDispatcher(FirstContactStore store, IUnchart
         else if (text.Equals("!expedition", StringComparison.OrdinalIgnoreCase))
             text = "help";
 
-        string response;
-        try
+        if (!await store.HasDiscordReplyAsync(message.Id, ct))
         {
-            response = await RespondAsync(message, text, ct);
-        }
-        catch (FirstContactException error)
-        {
-            response = error.Status switch
+            string response;
+            try
             {
-                403 or 404 => "That expedition or action is unavailable to this account.",
-                502 => "The next scene is still taking shape. Try your action again in a new message.",
-                _ => error.Message
-            };
+                response = await RespondAsync(message, text, ct);
+            }
+            catch (FirstContactException error)
+            {
+                response = error.Status switch
+                {
+                    403 or 404 => "That expedition or action is unavailable to this account.",
+                    502 => "The next scene is still taking shape. Try your action again in a new message.",
+                    _ => error.Message
+                };
+            }
+            await store.QueueDiscordReplyAsync(message.Id, message.Channel, message.Sender, SplitReply(response), ct);
         }
-        if (await store.ClaimDiscordReplyAsync(message.Id, ct))
-            await SendChunksAsync(gateway, message.Channel, response, ct);
-        await DeliverSharedEventsAsync(gateway, ct);
+        await DeliverAsync(gateway, ct);
         return true;
     }
 
-    /// <summary>Delivers a bounded batch of curated events scheduled by either transport.</summary>
-    public async Task DeliverSharedEventsAsync(IUnchartedDiscordGateway gateway, CancellationToken ct)
+    /// <summary>Delivers due private replies and curated shared events without replaying their commands.</summary>
+    public async Task DeliverAsync(IUnchartedDiscordGateway gateway, CancellationToken ct)
     {
         for (var count = 0; count < 20; count++)
         {
-            var announcement = await store.ClaimDiscordAnnouncementAsync(ct);
-            if (announcement is null)
+            var delivery = await store.LeaseDiscordDeliveryAsync(ct);
+            if (delivery is null)
                 return;
-            await gateway.SendAsync(announcement.Channel, announcement.Message, ct);
+
+            ulong receipt;
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            attempt.CancelAfter(TimeSpan.FromSeconds(30));
+            try
+            {
+                receipt = await gateway.EnsureSentAsync(delivery, attempt.Token);
+            }
+            catch (Exception error) when (!ct.IsCancellationRequested && error is not OutOfMemoryException)
+            {
+                var errorType = error.GetType().Name;
+                await store.RetryDiscordDeliveryAsync(delivery, errorType, ct);
+                logger.LogWarning("Discord delivery {Delivery} attempt {Attempt} encountered {ErrorType}; the mailroom will try again.",
+                    delivery.Id, delivery.Attempt, errorType);
+                continue;
+            }
+            await store.AcknowledgeDiscordDeliveryAsync(delivery, receipt, ct);
         }
     }
 
@@ -208,19 +228,21 @@ public sealed class UnchartedDiscordDispatcher(FirstContactStore store, IUnchart
 
     private static string RenderList(IEnumerable<string> values) => string.Join(", ", values.DefaultIfEmpty("—"));
 
-    private static async Task SendChunksAsync(IUnchartedDiscordGateway gateway, ulong target, string text, CancellationToken ct)
+    private static string[] SplitReply(string text)
     {
+        var parts = new List<string>();
         var chunk = new StringBuilder();
         foreach (var rune in text.EnumerateRunes())
         {
             if (chunk.Length + rune.Utf16SequenceLength > 1900)
             {
-                await gateway.SendAsync(target, chunk.ToString(), ct);
+                parts.Add(chunk.ToString());
                 chunk.Clear();
             }
             chunk.Append(rune.ToString());
         }
         if (chunk.Length > 0)
-            await gateway.SendAsync(target, chunk.ToString(), ct);
+            parts.Add(chunk.ToString());
+        return parts.ToArray();
     }
 }

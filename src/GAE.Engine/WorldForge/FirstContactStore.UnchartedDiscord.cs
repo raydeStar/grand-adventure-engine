@@ -6,9 +6,6 @@ namespace GAE.Engine.WorldForge;
 /// <summary>Maps an authenticated Discord sender to a dashboard account's campaign membership.</summary>
 public sealed record UnchartedDiscordMembership(string Campaign, string Actor);
 
-/// <summary>Contains campaign-approved public text and its configured announcement channel.</summary>
-public sealed record UnchartedDiscordAnnouncement(ulong Channel, string Message);
-
 public sealed partial class FirstContactStore
 {
     /// <summary>Links a Discord sender to an existing account membership after the GM verifies ownership.</summary>
@@ -78,7 +75,8 @@ public sealed partial class FirstContactStore
         var c = Connection(db);
         await using var tx = await c.BeginTransactionAsync(ct);
         await LockCampaignAsync(c, tx, campaign, ct);
-        await WriteAsync(c, tx, "DELETE FROM uc_discord_outbox WHERE campaign=$1 AND channel<>$2", ct, campaign, DiscordId(channel));
+        await WriteAsync(c, tx, "DELETE FROM uc_discord_delivery WHERE campaign=$1 AND channel<>$2 AND delivered_at IS NULL",
+            ct, campaign, DiscordId(channel));
         if (channel == 0)
             await WriteAsync(c, tx, "DELETE FROM uc_discord_channel WHERE campaign=$1", ct, campaign);
         else
@@ -118,29 +116,6 @@ public sealed partial class FirstContactStore
         return (await ReadOriginAsync(c, null, campaign, actor, id, ct))?.Request;
     }
 
-    /// <summary>Claims one private reply to an incoming Discord message across concurrent deliveries.</summary>
-    public async Task<bool> ClaimDiscordReplyAsync(ulong message, CancellationToken ct)
-    {
-        await using var db = await OpenAsync(ct);
-        return await SingleAsync(Connection(db), null, """
-            INSERT INTO uc_discord_reply(message_id) VALUES($1) ON CONFLICT DO NOTHING RETURNING 'claimed'
-            """, r => r.GetString(0), ct, (decimal)message) is not null;
-    }
-
-    /// <summary>Claims and removes one public event for at-most-once delivery across server processes.</summary>
-    public async Task<UnchartedDiscordAnnouncement?> ClaimDiscordAnnouncementAsync(CancellationToken ct)
-    {
-        await using var db = await OpenAsync(ct);
-        return await SingleAsync(Connection(db), null, """
-            WITH next AS (
-                SELECT o.campaign,o.actor,o.event_id FROM uc_discord_outbox o JOIN uc_discord_channel ch USING(campaign,channel)
-                ORDER BY o.created,o.event_id LIMIT 1 FOR UPDATE OF o SKIP LOCKED)
-            DELETE FROM uc_discord_outbox o USING next
-            WHERE (o.campaign,o.actor,o.event_id)=(next.campaign,next.actor,next.event_id)
-            RETURNING o.channel,o.message
-            """, r => new UnchartedDiscordAnnouncement(ulong.Parse(r.GetString(0), CultureInfo.InvariantCulture), r.GetString(1)), ct);
-    }
-
     private static string DiscordId(ulong id) => id.ToString(CultureInfo.InvariantCulture);
 
     private static Task QueueDiscordAnnouncementAsync(NpgsqlConnection c, NpgsqlTransaction tx, string campaign, string actor,
@@ -157,8 +132,9 @@ public sealed partial class FirstContactStore
             _ => null
         };
         return announcement is null ? Task.CompletedTask : WriteAsync(c, tx, """
-            INSERT INTO uc_discord_outbox(campaign,actor,event_id,channel,message)
+            INSERT INTO uc_discord_delivery(campaign,actor,event_id,channel,body)
             SELECT campaign,$2,$3,channel,$4 FROM uc_discord_channel WHERE campaign=$1
+            ON CONFLICT DO NOTHING
             """, ct, campaign, actor, turn.ActionId, announcement);
     }
 }
