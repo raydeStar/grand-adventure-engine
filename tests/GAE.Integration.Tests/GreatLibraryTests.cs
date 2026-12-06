@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -11,6 +12,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using UglyToad.PdfPig.Core;
+using UglyToad.PdfPig.Fonts.Standard14Fonts;
+using UglyToad.PdfPig.Writer;
 
 namespace GAE.Integration.Tests;
 
@@ -77,6 +81,74 @@ public sealed class GreatLibraryTests(GreatLibraryFixture factory) : IClassFixtu
         Assert.Equal(setting.Object, arrived.Scene.Object);
         Assert.All(arrived.Scene.Evidence, citation => Assert.Equal("Harbor ledger", citation.Locator!.Section));
         Assert.Equal(arrived.Scene.Id, (await FirstContactPanel.ExploreAsync(player, campaign, setting.Place)).Scene.Id);
+    }
+
+    [Fact]
+    public async Task ReviewedPdfAndEpubClaimsKeepTheirArtifactLocators()
+    {
+        const string campaign = "library-book-formats";
+        const string pageText = "Pump Gallery is a location.";
+        const string chapterText = "Keeper Sedge is an NPC.";
+        const string chapterName = "Harbor watch";
+        const string chapterFile = "book/watch.xhtml";
+
+        var pdf = new PdfDocumentBuilder();
+        var font = pdf.AddStandard14Font(Standard14Font.Helvetica);
+        pdf.AddPage(300, 300);
+        pdf.AddPage(300, 300).AddText(pageText, 12, new PdfPoint(24, 240), font);
+        using var epub = new MemoryStream();
+        using (var archive = new ZipArchive(epub, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            WriteEntry(archive, "META-INF/container.xml", "<container><rootfiles><rootfile full-path='book/index.opf'/></rootfiles></container>");
+            WriteEntry(archive, "book/index.opf", """
+                <package><manifest><item id="watch" href="watch.xhtml" media-type="application/xhtml+xml"/></manifest>
+                <spine><itemref idref="watch"/></spine></package>
+                """);
+            WriteEntry(archive, chapterFile, $"<h1>{chapterName}</h1><p>{chapterText}</p>");
+        }
+
+        using var gm = factory.CreateAdminClient();
+        using var player = factory.CreateUserClient();
+        FirstContactPanel.EnableWrites(gm, player);
+        await CreateCampaignAsync(gm, campaign);
+
+        var fixtures = new[]
+        {
+            (Format: "pdf", Bytes: pdf.Build(), Quote: pageText, Locator: new LibraryLocator(Page: 2)),
+            (Format: "epub", Bytes: epub.ToArray(), Quote: chapterText,
+                Locator: new LibraryLocator(Chapter: chapterName, Section: chapterName, ArchiveEntry: chapterFile))
+        };
+        foreach (var fixture in fixtures)
+        {
+            var queued = await UploadBytesAsync(gm, campaign, Guid.NewGuid(), fixture.Format, fixture.Format, fixture.Bytes);
+            var finished = await UntilAsync(gm, campaign, queued.Id, job => job.Status == "complete");
+            Assert.Equal(1, finished.Revision);
+            Assert.Equal(1, finished.Completed);
+        }
+
+        var pending = await ClaimsAsync(gm, campaign);
+        Assert.Equal(fixtures.Length, pending.Length);
+        Assert.Empty(await ClaimsAsync(player, campaign));
+        foreach (var fixture in fixtures)
+        {
+            var claim = Assert.Single(pending, entry => entry.Citation.SourceId == fixture.Format);
+            var citation = claim.Citation;
+            Assert.Equal("pending", claim.Decision);
+            Assert.Equal(fixture.Quote, citation.Quote);
+            Assert.Equal(0, citation.Offset);
+            Assert.Equal(fixture.Quote.Length, citation.Length);
+            Assert.Equal(fixture.Locator, citation.Locator);
+            Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(fixture.Bytes)), citation.OriginalHash);
+            await ReviewAsync(gm, campaign, claim, new LibraryReview("approved"));
+        }
+
+        var published = await ClaimsAsync(player, campaign);
+        Assert.Equal(pending.Length, published.Length);
+        foreach (var entry in published)
+        {
+            Assert.Equal("approved", entry.Decision);
+            Assert.Equal(Assert.Single(pending, claim => claim.Id == entry.Id).Citation, entry.Citation);
+        }
     }
 
     [Fact]
@@ -185,19 +257,29 @@ public sealed class GreatLibraryTests(GreatLibraryFixture factory) : IClassFixtu
         await FirstContactPanel.PutAsync(gm, $"{id}/members/user");
     }
 
-    internal static async Task<LibraryJob> UploadAsync(HttpClient gm, string campaign, Guid id, string source, string html,
+    internal static Task<LibraryJob> UploadAsync(HttpClient gm, string campaign, Guid id, string source, string html,
         string visibility = "public", int revision = 0)
+        => UploadBytesAsync(gm, campaign, id, source, "html", Encoding.UTF8.GetBytes(html), visibility, revision);
+
+    private static async Task<LibraryJob> UploadBytesAsync(HttpClient gm, string campaign, Guid id, string source, string format,
+        byte[] bytes, string visibility = "public", int revision = 0)
     {
         using var form = new MultipartFormDataContent();
         form.Add(new StringContent(id.ToString()), "Id");
         form.Add(new StringContent(source), "Source");
-        form.Add(new StringContent("html"), "Format");
+        form.Add(new StringContent(format), "Format");
         form.Add(new StringContent(visibility), "Visibility");
         form.Add(new StringContent(revision.ToString(System.Globalization.CultureInfo.InvariantCulture)), "ExpectedRevision");
-        form.Add(new ByteArrayContent(Encoding.UTF8.GetBytes(html)), "File", "archive.html");
+        form.Add(new ByteArrayContent(bytes), "File", $"archive.{format}");
         using var response = await gm.PostAsync(FirstContactPanel.Route($"{campaign}/library/imports"), form);
         Assert.True(response.StatusCode == HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadFromJsonAsync<LibraryJob>())!;
+    }
+
+    private static void WriteEntry(ZipArchive archive, string path, string value)
+    {
+        using var writer = new StreamWriter(archive.CreateEntry(path).Open(), new UTF8Encoding(false));
+        writer.Write(value);
     }
 
     internal static async Task<LibraryJob> UntilAsync(HttpClient gm, string campaign, Guid id, Func<LibraryJob, bool> predicate,

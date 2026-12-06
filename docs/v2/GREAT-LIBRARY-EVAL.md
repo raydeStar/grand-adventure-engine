@@ -22,6 +22,8 @@ A two-page synthetic wiki import exercised the dashboard API and PostgreSQL work
 
 The worker recovery test interrupted an HTML import after its first persisted section and advanced the lease to expiry in disposable PostgreSQL. A replacement dashboard host resumed automatically, extracted the second section, and saved the complete revision. It reused the first section's checkpoint, and the imported claim remained pending for review.
 
+All four Great Library API tests passed in `gae-library-book-formats.trx`. The new test uploads an original PDF and EPUB through the dashboard API and lets the PostgreSQL worker compile them with the scripted model. Before review, neither claim appears to players. Approval preserves the exact quote range, original file hash, and physical PDF page or EPUB chapter and archive entry in the player view.
+
 ## Browser baseline
 
 The legacy Co-DM disconnect timeouts and the unrelated dashboard screenshot differences are documented in the [browser baseline](TEST-BASELINE.md). This verification ran the two new Great Library cases. Their result applies to the First Contact import, review, exploration, and restart flow exercised here.

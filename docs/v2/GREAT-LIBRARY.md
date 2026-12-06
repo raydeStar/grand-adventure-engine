@@ -27,9 +27,10 @@ After changing the library's extraction profile, queue a fresh import against th
 
 | Setting | Purpose |
 | --- | --- |
-| `FirstContact__Model__Endpoint` and `FirstContact__Model__Name` | Use a model hosted on the dashboard's loopback interface. See the [First Contact setup](FIRST-CONTACT.md) for the baseline. |
-| `FirstContact__Models__LibraryExtraction__Endpoint` and `FirstContact__Models__LibraryExtraction__Name` | Optional overrides for the library extractor. |
-| `FirstContact__Model__Provider`, `FirstContact__Model__ReasoningEffort` | The host can use `CodexCli` with `gpt-5.6-luna` and `xhigh` for an authorized original-fixture playtest. See the [Codex launch profile](DUNGEON-SPEAKS.md#verify-on-a-private-discord-server). |
+| `FirstContact__Model__Provider`, `FirstContact__Model__Name`, `FirstContact__Model__ReasoningEffort` | For Codex OAuth, use `CodexCli`, `gpt-5.6-luna`, and `xhigh`. See the [First Contact setup](FIRST-CONTACT.md#play-manually). |
+| `FirstContact__Model__AllowRemote` and `FirstContact__Library__AllowRemoteSourceText` | Set both to `true` for the Codex OAuth profile when the campaign sources and gameplay context are authorized for remote processing. |
+| `FirstContact__Model__Endpoint` | Configure the endpoint when using a chat-completions provider. Use a loopback endpoint for locally processed material. |
+| `FirstContact__Models__LibraryExtraction` | Optional overrides for the library extractor. It inherits the main model settings by default. |
 | `FirstContact__Library__Wiki__AllowedHosts__0` | Exact permitted wiki hostname. Add numbered entries for other hosts. An empty allowlist disables external wiki fetching. |
 | `FirstContact__Library__Wiki__MaxPages` | Per-import article budget. Defaults to eight. |
 | `FirstContact__Library__Wiki__MaxBytes` | Total response budget. Defaults to 4 MiB. |
