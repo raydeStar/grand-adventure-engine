@@ -4,17 +4,15 @@ First Contact is an experimental workspace in the existing dashboard. Starting w
 
 ## Run the browser scenario
 
-Use PowerShell 7.4 or later on Windows, the .NET 10 SDK, Docker with Linux containers, Node, and a chat-completions endpoint that supports structured JSON schema responses. Install the repository's browser dependencies first.
+Use PowerShell 7.4 or later on Windows, the .NET 10 SDK, Docker with Linux containers, Node, and the Codex CLI signed in with ChatGPT. This profile uses `gpt-5.6-luna` at `xhigh` and sends only the original First Contact fixture and its gameplay context to Codex.
 
 ~~~powershell
 npm.cmd ci
 npm.cmd run test:e2e:install
-lms load qwen3.5-9b@q4_k_s --identifier first-contact-eval --gpu max --context-length 8192 --ttl 1800 --yes
-lms server start --bind 127.0.0.1 --port 1235
-pwsh -File scripts/test-first-contact.ps1 -ModelName first-contact-eval -ReasoningEffort none
+pwsh -File scripts/test-first-contact.ps1 -CodexOAuth
 ~~~
 
-The [script](../../scripts/test-first-contact.ps1) builds the dashboard with normal NuGet policy, creates a disposable PostgreSQL database, and enables First Contact on a loopback dashboard. It runs two Playwright scenarios against one database. Between scenarios it restarts the actual application process. The script stops its dashboard and database and prints the test log directory. It can use a running compatible endpoint via `-ModelEndpoint` and `-ModelName`. [LM Studio structured output](https://lmstudio.ai/docs/developer/openai-compat/structured-output).
+The [script](../../scripts/test-first-contact.ps1) builds the dashboard with normal NuGet policy, creates a disposable PostgreSQL database, and enables First Contact on a loopback dashboard. It runs two Playwright scenarios against one database and restarts the application between them. The script stops its dashboard and database and prints the test log directory. To run against a chat-completions endpoint with structured responses, use `-ModelEndpoint` and `-ModelName`. [LM Studio structured output](https://lmstudio.ai/docs/developer/openai-compat/structured-output)
 
 ## Play manually
 
@@ -23,11 +21,13 @@ Configure the dashboard environment before launch. Keep model credentials in loc
 | Setting | Example or purpose |
 | --- | --- |
 | `FirstContact__Enabled` | `true` for the experimental workspace. The default is off. |
-| `FirstContact__Model__Endpoint` | `http://127.0.0.1:1235/v1/chat/completions` for a native loopback dashboard. |
-| `FirstContact__Model__Name` | Model ID served by the endpoint. |
-| `FirstContact__Model__ReasoningEffort` | Optional. Use `none` for the recorded Qwen profile. |
-| `FirstContact__Model__AllowRemote` | Set `true` to allow a configured HTTPS model endpoint outside loopback after authorizing that provider for the imported text. |
-| `FirstContact__Model__ApiKey` | Optional bearer credential for that endpoint. |
+| `FirstContact__Model__Provider` | `CodexCli` uses the host's ChatGPT sign-in. The default is chat completions. |
+| `FirstContact__Model__Endpoint` | For chat completions, use an endpoint such as `http://127.0.0.1:1235/v1/chat/completions`. |
+| `FirstContact__Model__Name` | For Codex OAuth, use `gpt-5.6-luna`. For chat completions, use the model ID served at the endpoint. |
+| `FirstContact__Model__ReasoningEffort` | Use `xhigh` for the verified Luna profile or `none` for the recorded Qwen profile. |
+| `FirstContact__Model__AllowRemote` | Required for Codex and non-loopback chat completions. Enable it only for an authorized provider. |
+| `FirstContact__Library__AllowRemoteSourceText` | Codex also requires this source-text permission. Enable it for deployments with documents authorized for remote processing. |
+| `FirstContact__Model__ApiKey` | Optional bearer credential for a chat-completions endpoint. |
 
 1. As a dashboard administrator, open **First Contact**, create a campaign, and enrol two existing dashboard accounts by their usernames.
 2. Import [Lantern Weir](../../tests/GAE.Integration.Tests/Fixtures/FirstContact/lantern-weir.md) as campaign-visible Markdown under a new source ID. Review the encyclopedia's draft entries and their source quotes before publishing that revision.

@@ -21,7 +21,7 @@ test.describe('First Contact', () => {
   async function explore(page, destination) {
     await page.getByLabel('Place or alias').fill(destination);
     await page.getByRole('button', { name: 'Travel' }).click();
-    await expect(page.getByRole('heading', { name: 'Pump Gallery' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Pump Gallery' })).toBeVisible({ timeout: 45_000 });
   }
 
   test('imports reviewed evidence and shares a playable scene', async ({ browser, page }) => {
@@ -63,7 +63,7 @@ test.describe('First Contact', () => {
       await explore(second, 'Pump Gallery');
       await expect(second.locator('#location')).toContainText('Bronze Valve is inactive.');
       await first.getByRole('button', { name: 'Talk to Keeper Sedge' }).click();
-      await expect(first.locator('#dialogue')).toContainText('Keeper Sedge');
+      await expect(first.locator('#dialogue')).toContainText('Keeper Sedge', { timeout: 45_000 });
       await first.getByRole('button', { name: 'Activate Bronze Valve' }).click();
       await expect(first.locator('#location')).toContainText('Bronze Valve is active.');
       await second.getByRole('button', { name: 'Look', exact: true }).click();

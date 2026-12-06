@@ -4,7 +4,8 @@ param(
     [string] $ReasoningEffort = '',
     [switch] $Uncharted,
     [switch] $Library,
-    [switch] $Scripted
+    [switch] $Scripted,
+    [switch] $CodexOAuth
 )
 
 $ErrorActionPreference = 'Stop'
@@ -59,7 +60,16 @@ function Invoke-DemoBrowser([string] $Scenario, [string] $Phase) {
 
 if ($Uncharted -and $Library) { throw 'Select one demonstration per run.' }
 if ($Scripted -and !($Uncharted -or $Library)) { throw 'Select Uncharted or Library for the scripted demonstration.' }
-if (!$Scripted -and !$ModelName) { throw 'Specify -ModelName for a live model.' }
+if ($Scripted -and $CodexOAuth) { throw 'Select either the scripted model or Codex OAuth.' }
+if (!$Scripted -and !$CodexOAuth -and !$ModelName) { throw 'Specify -ModelName for a chat-completions model.' }
+if ($CodexOAuth) {
+    $signIn = & codex login status 2>&1
+    if ($LASTEXITCODE -or ($signIn -join "`n") -notmatch 'Logged in using ChatGPT') {
+        throw 'Sign in to the Codex CLI with ChatGPT before running this demonstration.'
+    }
+    if (!$ModelName) { $ModelName = 'gpt-5.6-luna' }
+    if (!$ReasoningEffort) { $ReasoningEffort = 'xhigh' }
+}
 New-Item -ItemType Directory -Path $scratch | Out-Null
 Push-Location $root
 try {
@@ -98,6 +108,7 @@ try {
         'DataDir' = Join-Path $scratch 'data'
         'ConnectionStrings__GameDatabase' = "Host=127.0.0.1;Port=$dbPort;Database=gae_test;Username=gae_test;Password=$dbPassword"
         'FirstContact__Enabled' = 'true'
+        'FirstContact__Model__Provider' = if ($CodexOAuth) { 'CodexCli' } else { 'ChatCompletions' }
         'FirstContact__Model__Endpoint' = $ModelEndpoint
         'FirstContact__Model__Name' = $ModelName
         'FirstContact__Model__ReasoningEffort' = $ReasoningEffort
@@ -112,6 +123,10 @@ try {
         'DashboardAuth__ShowLoginPasswords' = 'false'
         'Discord__Token' = ''
         'LmStudio__Endpoint' = 'http://127.0.0.1:9'
+    }
+    if ($CodexOAuth) {
+        $appVariables['FirstContact__Model__AllowRemote'] = 'true'
+        $appVariables['FirstContact__Library__AllowRemoteSourceText'] = 'true'
     }
     $browserOptions = @{
         PLAYWRIGHT_BASE_URL = $baseUrl

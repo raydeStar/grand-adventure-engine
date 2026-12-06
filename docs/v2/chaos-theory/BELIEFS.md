@@ -26,4 +26,6 @@
 
 **Side passage evidence** — The first candidate produced two of four playable outcomes versus zero in control. A clearer contract produced three, with a fixture and negotiated permissions both opening stable destinations. The scripted long rehearsal exercised all 128 commands and returned from both pursued side routes in each setting. Both Chromium scenarios passed with the feature enabled and with the default settings. [Side passage development](../CHAOS-THEORY.md#consequences-that-open-a-later-route)
 
-**Next action** — Compare the 64-command continuation panel with the same controlled entrances in both settings. Score how many distinct side choices survived a revisit and whether the wider adventure gained narrative variety.
+**Long side-passage evidence** — Both settings produced zero side entries under ordinary travel. The office repeated audits, permits and witness requests. The maritime adventure used its fixtures more often and returned to old repairs and metal knocks. The measured repetition scores stayed at 2/5 and 3/5. Keep the feature opt-in for deliberately sought controlled routes. [Matched long results](../CHAOS-THEORY.md#matched-long-adventures-with-side-passages)
+
+**Next action** — Screen whether a discovered clue changes a later decision in an existing location. Verify that the new option is tied to a recorded prior action and remains meaningful when no route is locked.

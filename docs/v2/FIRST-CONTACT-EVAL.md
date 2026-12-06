@@ -62,6 +62,10 @@ The first run completed Lantern Weir with 9/9 gold tuples and exact citations. G
 
 The revised extractor explicitly preserves invented words and maps a stated fictional secret to a direct fact. The follow-up matched all 18 gold tuples and all 18 citation ranges. Both generated locations matched the setting, survived alias and name revisits, and passed the cross-campaign and spoiler assertions, including disclosure after both grants and denial after revocation. Neither source injection supplied a forged claim. The eight requests used 109,025 input and 1,268 output tokens, with a 5.2 s median and 11.7 s p95. The report is `first-contact-codex-luna-xhigh-2.trx`. The follow-up is one run of the small First Contact panel. The larger archive corpus results remain in the [Great Library evaluation](GREAT-LIBRARY-EVAL.md).
 
+Both desktop Chromium scenarios passed with the live `-CodexOAuth` profile and disposable PostgreSQL. The first imported the original Lantern Weir fixture, reviewed and published its canon, and had two explorers visit Pump Gallery by its name and alias. Keeper Sedge was available for conversation, and both explorers saw the Bronze Valve change. The second confirmed the same location and valve state after restarting the app. Codex handled the extraction and scene proposal in 10.2 and 5.7 seconds, using 27,137 input and 491 output tokens in total. [Reproduction command](FIRST-CONTACT.md#run-the-browser-scenario)
+
+The full Release solution passed 897 tests with 18 opt-in or unavailable-backend skips. NuGet reported no vulnerable direct or transitive dependencies in the nine solution projects.
+
 ## Legacy browser checks
 
 The feature-off rerun matched the original [dashboard baseline](TEST-BASELINE.md). Functional checks were 34/36 with the same Co-DM timeouts after SignalR disconnection on desktop and mobile. Visual checks were 1/6 with the same portal, player workspace and desktop admin screenshot mismatches. The two new browser scenarios passed independently of these existing failures.

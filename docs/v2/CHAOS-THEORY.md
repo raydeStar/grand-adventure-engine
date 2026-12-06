@@ -334,3 +334,50 @@ pwsh -NoProfile -File scripts/test-first-contact.ps1 -Uncharted -Scripted
 The demo opens the Air Intake Crawlway from the routes panel, takes the second explorer through it, and restores its open state after a dashboard restart. To reproduce the live development screen, use the Codex OAuth settings above, set `GAE_UNCHARTED_LIVE_SIDE_PASSAGE_COMPARISON=true`, and use the `ComparesSidePassagesThatOpenAfterAnActionAndReturnVisit` test filter.
 
 Both Chromium scenarios passed with the feature enabled and with the default settings. The full Debug regression suite passed 892 tests with 18 gated or unavailable-backend skips.
+
+### Matched long adventures with side passages
+
+The control and candidate each attempted 64 planned commands in both settings. The candidate delivered zero side passages in both adventures. Exact returns had no failures, and both arms ended with no unfinished fights. The candidate committed 106 commands with an outcome other than blocked, compared with 104 in the control, and rejected six proposals compared with five.
+
+| Arm and adventure | Accepted | Blocked | Rejected | Exact returns | Side entries and returns | Fixture changes | Dialogue checks passed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 63/64 | 10 | 1 | 8 | 0 | 4 | 2/4 |
+| Control, maritime soundings | 60/64 | 9 | 4 | 5 | 0 | 1 | 0/2 |
+| Side passages, department dispatch | 62/64 | 8 | 2 | 7 | 0 | 2 | 3/4 |
+| Side passages, maritime soundings | 60/64 | 8 | 4 | 5 | 0 | 4 | 1/2 |
+
+| Arm and adventure | Model calls | Input tokens | Output tokens | Model p50 | Model p95 | Wall time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 34 | 478,808 | 21,302 | 15.2 s | 23.6 s | 8m 44s |
+| Control, maritime soundings | 43 | 600,133 | 28,929 | 15.7 s | 20.4 s | 11m 28s |
+| Side passages, department dispatch | 36 | 508,910 | 24,590 | 15.8 s | 25.7 s | 9m 33s |
+| Side passages, maritime soundings | 39 | 557,249 | 29,618 | 16.6 s | 25.7 s | 11m 26s |
+
+| Assistant transcript review | Creativity | Coherence | Agency | Personality | Avoidance of repetition | Continuity |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 4/5 | 3/5 | 3/5 | 5/5 | 2/5 | 3/5 |
+| Control, maritime soundings | 3/5 | 4/5 | 3/5 | 4/5 | 3/5 | 4/5 |
+| Side passages, department dispatch | 4/5 | 3/5 | 3/5 | 5/5 | 2/5 | 3/5 |
+| Side passages, maritime soundings | 3/5 | 4/5 | 3/5 | 4/5 | 3/5 | 4/5 |
+
+The office candidate had a memorable form that billed for altitude, but its inspections repeatedly yielded forms, auditors, trapped trolleys, and requests for a witness. The form pointing to an unlisted service hatch described a route that never appeared as a side passage. The maritime candidate tied the blue cord to the tide gauge and the kiln crew’s handline, and it supplied more operable fixtures. Most listening actions still led to a tap or knock from a loose fitting, an old repair, or an animal at one. The control showed a similar pattern of marks and repairs. The ordinary travel requests did not reproduce the short panel's explicitly sought gated routes. This single matched pair missed both the delivery and repetition targets. The passage flag stays opt-in.
+
+The raw results are `chaos-codex-luna-xhigh-side-long-control-1.trx` and `chaos-codex-luna-xhigh-side-long-candidate-1.trx`. The local review directory `TestResults/chaos-luna-side-blind/transcripts` has four anonymized transcripts, each with 64 planned turns and separately labeled recovery. The arm mapping stays in a separate local file.
+
+From the repository root, use the OAuth environment in the [smoke test](#codex-oauth-and-luna) and hold the other options fixed for both runs. The unmodified benchmark build is `536c02a`.
+
+```powershell
+$env:GAE_UNCHARTED_LIVE_TRANSPORT = 'schema'
+$env:GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR = 'true'
+$env:GAE_UNCHARTED_LIVE_LOCAL_EXPLORATION = 'false'
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+dotnet build tests/GAE.Integration.Tests -c Release
+if ($LASTEXITCODE) { throw 'The benchmark build failed.' }
+foreach ($enabled in @('false', 'true')) {
+    $env:GAE_UNCHARTED_LIVE_CONSEQUENTIAL_PASSAGES = $enabled
+    dotnet test tests/GAE.Integration.Tests -c Release --no-build `
+        --filter 'FullyQualifiedName~RunsTwoConsequentialAdventures' `
+        --logger "trx;LogFileName=chaos-side-$stamp-$enabled.trx"
+    if ($LASTEXITCODE) { throw "The benchmark with side passages=$enabled failed." }
+}
+```
