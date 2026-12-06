@@ -119,6 +119,13 @@ test.describe('Uncharted Territory', () => {
         await expect(page.getByRole('status')).toHaveText('Knowledge access saved.');
       }
       await Promise.all([send(first, 'go expedition trail'), send(second, 'go expedition trail')]);
+      if (roomLeads) {
+        const entrance = await first.locator('#place').textContent();
+        const hearing = await send(first, 'Listen at the expedition entrance.');
+        expect(hearing.outcome).toBe('observed');
+        expect(hearing.roomAction).toBeUndefined();
+        await expect(first.locator('#place')).toHaveText(entrance);
+      }
       const explored = await send(first, 'Follow the ventilation shaft.');
       if (explored.outcome === 'blocked') {
         const control = first.locator('#entities li').filter({ hasText: 'Release for' });
@@ -133,7 +140,9 @@ test.describe('Uncharted Territory', () => {
       if (scripted)
         await expect(first.locator('#place')).toHaveText('Bureau of Unauthorized Air');
       if (roomLeads) {
-        expect((await send(first, 'Listen near the airflow lever.')).outcome).toBe('observed');
+        const hearing = await send(first, 'Listen near the airflow lever.');
+        expect(hearing.outcome).toBe('observed');
+        expect(hearing.roomAction).toBe('activate Airflow Lever');
         await expect(first.locator('#log')).toContainText('Try “activate Airflow Lever”');
       }
       let feature = first.locator('#entities li').filter({ has: first.getByRole('button', { name: 'Activate', exact: true }) }).first();
@@ -186,6 +195,10 @@ test.describe('Uncharted Territory', () => {
     await expect(page.getByRole('button', { name: 'Deactivate', exact: true })).toBeVisible();
     if (scripted) await expect(page.locator('#place')).toHaveText('Bureau of Unauthorized Air');
     if (sidePassages) await expect(page.getByRole('button', { name: 'Air Intake Crawlway', exact: true })).toBeVisible();
+    if (roomLeads) {
+      const hearing = await send(page, 'Listen near the airflow lever.');
+      expect(hearing.roomAction).toBe(sidePassages ? 'go Air Intake Crawlway' : 'inspect Airflow Lever');
+    }
     if (clueFollowUps) {
       await expect(page.getByRole('list', { name: 'Clue follow-ups' })).not.toBeVisible();
       await signIn(page, players[0], secret);

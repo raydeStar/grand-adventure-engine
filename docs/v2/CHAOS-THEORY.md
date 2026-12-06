@@ -596,6 +596,16 @@ The paired transcripts improved by three and two opportunities. The candidate of
 
 Use the [OAuth environment](#codex-oauth-and-luna) and set `GAE_UNCHARTED_LIVE_ROOM_LEAD_PANEL` to `control` or `paired` for `dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~ComparesPlayableRoomLeadOpportunities`. The deployment flag is `FirstContact__Uncharted__RoomLeads`. Existing focused rooms with one eligible entity can supply a lead. New focused rooms save the first delivered entity's identity so later occupants do not change the anchor. Models can select that visible entity or leave the choice open. The host checks the entity and derives the suggested command again when committing the reply. Browser and Discord display it through the existing turn message. A player can then choose the command normally.
 
+Both default Chromium scenarios passed. With room leads and the scripted mechanism palette enabled, one player heard how to activate the lever, and the second saw the opened route. After restarting the dashboard, the second player heard the current route suggestion. Run this original-fixture demonstration with Docker and Playwright Chromium installed.
+
+```powershell
+$env:FirstContact__Uncharted__RoomLeads = 'true'
+$env:FirstContact__Uncharted__EncounterDirector = 'true'
+$env:FirstContact__Uncharted__EncounterPalette__0 = 'mechanism'
+$env:FirstContact__Uncharted__ConsequentialPassages = 'true'
+pwsh -NoProfile -File scripts/test-first-contact.ps1 -Uncharted -Scripted
+```
+
 ### Long adventures with room leads
 
 Run a candidate adventure in each original setting on the existing 64-command panels. The prior 4-passage clue control at `e7680ce` provides a historical reference. Keep clue follow-ups and scoped dialogue on, route awareness off, and the encounter director on. Keep memory, agendas, local exploration, side passages, and example omission off. Enable only room leads. At the existing interaction beat, use the newest host-supplied action for the same place and version if it stays in the room. Use the ordinary fixture or inspection policy otherwise. Keep combat recovery and clue detours as before. This preserves the planned action budget and allows the explorer to take up a suggestion during regular play.
@@ -603,3 +613,48 @@ Run a candidate adventure in each original setting on the existing 64-command pa
 Record how often offers appear, enter a planned action, and produce an observation, change, or successful check. Expect at least two used leads per setting and no additional mechanical rejections. Review distinct circumstances and persistent consequences with the existing anonymous six-dimension rubric. Retain 4/5 repetition avoidance in both settings as the target. The short repeat showed a one-opportunity miss despite a two-opportunity gain, so the long run is exploratory. A candidate that meets the target would warrant a same-build control and a fresh repeat before promotion. The prior control alone provides a historical comparison.
 
 The scripted rehearsal followed 8 room leads in the office and 7 at sea through existing interaction slots. All 15 actions produced an observation, a state change, or a successful check. Both adventures attempted all 64 planned commands. The report is `gae-room-lead-long-rehearsal.trx`.
+
+For the live candidate, start with the [OAuth environment](#codex-oauth-and-luna) with memory and agendas disabled and grounded dialogue enabled. Set the experiment options, then run the full panel.
+
+```powershell
+$env:GAE_UNCHARTED_LIVE_TRANSPORT = 'schema'
+$env:GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR = 'true'
+$env:GAE_UNCHARTED_LIVE_LOCAL_EXPLORATION = 'false'
+$env:GAE_UNCHARTED_LIVE_CONSEQUENTIAL_PASSAGES = 'false'
+$env:GAE_UNCHARTED_LIVE_CLUE_FOLLOWUPS = 'true'
+$env:GAE_UNCHARTED_LIVE_CLUE_ROUTE_AWARE = 'false'
+$env:GAE_UNCHARTED_LIVE_OMIT_PROPOSAL_EXAMPLES = 'false'
+$env:GAE_UNCHARTED_LIVE_ROOM_LEADS = 'true'
+dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~RunsTwoRoomLeadAdventures
+```
+
+The first live candidate used `b55099a`. It offered five room leads across both adventures. The player took up two during the existing interaction beats, inspecting the Backside Routing Ledger in the office and the Notched Tide Wedge at sea. Both were real observations of established objects. The other suggestions arose before another entity was sought, or after the interaction beat had passed.
+
+| Arm and adventure | Accepted / planned | Blocked | Rejected | Exact planned returns | Clues found / confirmed | Room leads offered / used / resolved |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Historical control, department dispatch | 61/64 | 9 | 3 | 8 | 5 / 3 | 0 / 0 / 0 |
+| Historical control, maritime soundings | 63/64 | 10 | 1 | 6 | 6 / 3 | 0 / 0 / 0 |
+| Room leads, department dispatch | 62/64 | 10 | 2 | 8 | 2 / 2 | 3 / 1 / 1 |
+| Room leads, maritime soundings | 61/64 | 11 | 3 | 7 | 2 / 1 | 2 / 1 / 1 |
+
+The candidate fell short of two pursued leads per setting. It recorded 102 unblocked accepted planned actions against 105 in the earlier control. Rejections were five versus four. All five candidate rejections tried to replace an existing object with a new clue. Both arms recorded zero missed returns and unfinished fights. The candidate produced 17 sensory observations, while two coastal listening turns changed the player's location. Those turns had no eligible lead and entered the legacy free-form path. The follow-up guard keeps listening and reading local whenever room leads are on, including in rooms without an anchor. A PostgreSQL regression rejects a movement proposal for such an action, and Chromium verifies the observer stays at the expedition entrance. The long measurements above are from before that guard.
+
+| Arm and adventure | Model calls | Input tokens | Output tokens | Model p50 | Model p95 | Turn-loop wall time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Historical control, department dispatch | 34 | 469,864 | 25,372 | 16.1 s | 32.4 s | 9m 51s |
+| Historical control, maritime soundings | 40 | 572,545 | 28,582 | 15.8 s | 25.7 s | 11m 7s |
+| Room leads, department dispatch | 38 | 543,441 | 20,777 | 12.7 s | 23.3 s | 8m 37s |
+| Room leads, maritime soundings | 40 | 561,391 | 23,508 | 14.3 s | 24.6 s | 9m 34s |
+
+| Assistant transcript review | Creativity | Coherence | Agency | Personality | Avoidance of repetition | Continuity |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Historical control, department dispatch | 4/5 | 3/5 | 4/5 | 5/5 | 2/5 | 4/5 |
+| Historical control, maritime soundings | 3/5 | 3/5 | 3/5 | 4/5 | 2/5 | 4/5 |
+| Room leads, department dispatch | 3/5 | 4/5 | 3/5 | 4/5 | 2/5 | 4/5 |
+| Room leads, maritime soundings | 3/5 | 3/5 | 2/5 | 4/5 | 2/5 | 4/5 |
+
+The office recovered a moth-stamped hoist plate and linked a chalk-marked departure slip to an older dispatch convention. Several other investigations repeated silence or missing objects alongside familiar paperwork. At sea, the wedge connected the crossing to earlier repairs, and a submerged sounding bell made one location distinctive. Quiet inspections and old fittings still recurred across distant rooms. Repetition avoidance remained 2/5 in both adventures. Room leads stay opt-in.
+
+The fresh raw result is `chaos-luna-xhigh-room-lead-long-candidate-1.trx`. The historical reference is `chaos-luna-xhigh-reachable-long-control-1.trx`. The local review packet at `TestResults/chaos-luna-room-lead-blind/transcripts` has four anonymous transcripts with 64 planned turns each. The arm mapping is outside the transcript directory.
+
+The Release suite after the locality guard passed 911 tests with 25 gated or unavailable-backend skips. The two room-lead Chromium scenarios passed with the final guard, including the unanchored entrance observation and the post-restart route hint. NuGet reported zero vulnerable direct or transitive dependencies across the nine projects.

@@ -73,12 +73,13 @@ public sealed partial class FirstContactStore
             return Replay(prior, turn);
         await RequireUnchartedRunningAsync(c, null, campaign, actor, ct);
         var localExploration = uncharted.LocalExplorationEnabled;
+        var roomLeadsEnabled = uncharted.RoomLeadsEnabled;
         var scene = await UnchartedSnapshotAsync(c, null, campaign, actor, ct);
-        var roomAnchor = uncharted.RoomLeadsEnabled ? ArrivalLead(scene) : null;
-        var intent = ParseWorldIntent(turn.Text, localExploration || roomAnchor is not null, uncharted.ClueFollowUpsEnabled);
+        var roomAnchor = roomLeadsEnabled ? ArrivalLead(scene) : null;
+        var intent = ParseWorldIntent(turn.Text, localExploration || roomAnchor is not null, uncharted.ClueFollowUpsEnabled, roomLeadsEnabled);
         var roomLead = RoomLeadFor(scene, intent, roomAnchor);
         if (roomAnchor is not null && roomLead is null && !localExploration)
-            intent = ParseWorldIntent(turn.Text, false, uncharted.ClueFollowUpsEnabled);
+            intent = ParseWorldIntent(turn.Text, false, uncharted.ClueFollowUpsEnabled, roomLeadsEnabled);
         var edge = MatchEdge(scene, intent);
         RequireObserved(turn, scene, edge is not null);
 
@@ -131,8 +132,8 @@ public sealed partial class FirstContactStore
                 var clueResident = draft.Clue is { } clue ? ValidateClue(draft, clue, knownResidents) : null;
                 if (draft.SidePassage is not null && !uncharted.ConsequentialPassagesEnabled)
                     throw new FirstContactException(502, "The proposal adds an unavailable side passage.");
-                var localAction = (localExploration || roomLead is not null) &&
-                    intent.Kind is WorldIntentKind.Observe or WorldIntentKind.Inquire or WorldIntentKind.Search;
+                var localAction = observation || (localExploration || roomLead is not null) &&
+                    intent.Kind is WorldIntentKind.Inquire or WorldIntentKind.Search;
                 if (localAction &&
                     (draft.Access != "open" || draft.Entities.Count > (observation ? 0 : 1)))
                     throw new FirstContactException(502, "The result exceeds the scope of this local action.");
@@ -234,7 +235,7 @@ public sealed partial class FirstContactStore
         return result;
     }
 
-    private static WorldIntent ParseWorldIntent(string raw, bool localExploration, bool clueFollowUps)
+    private static WorldIntent ParseWorldIntent(string raw, bool localExploration, bool clueFollowUps, bool observeLocally = false)
     {
         var text = raw.Trim().TrimEnd('.', '!', '?').TrimEnd();
         if (text.Equals("back", StringComparison.OrdinalIgnoreCase) || text.Equals("go back", StringComparison.OrdinalIgnoreCase))
@@ -258,7 +259,7 @@ public sealed partial class FirstContactStore
                 return new WorldIntent(kind, target);
             }
         }
-        if (localExploration && text.Split(' ', 2)[0].ToLowerInvariant() is "listen" or "read")
+        if ((localExploration || observeLocally) && text.Split(' ', 2)[0].ToLowerInvariant() is "listen" or "read")
             return new WorldIntent(WorldIntentKind.Observe, text);
         return new WorldIntent(WorldIntentKind.Free, text);
     }

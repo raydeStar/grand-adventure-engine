@@ -35,9 +35,9 @@ const responses = {
     entities: [{ kind: 'npc', name: 'Temporary Stamp', description: 'Even their hat has an expiration date.' }]
   }),
   explore: ({ action, target, knownResidents, encounterFocus, roomLead }, schema) => {
-    if (action === 'observe' && roomLead)
-      return { outcome: 'observed', name: '', description: roomLead.context, access: 'open', existingPlaceId: '',
-        entities: [], leadEntityId: roomLead.entityId };
+    if (action === 'observe')
+      return { outcome: 'observed', name: '', description: roomLead?.context ?? 'The expedition entrance is quiet.',
+        access: 'open', existingPlaceId: '', entities: [], ...(roomLead && { leadEntityId: roomLead.entityId }) };
     if (target === 'ledger store')
       return { outcome: 'location', name: 'Ledger Store', description: 'Old dispatch packets are wedged beneath a shelf.',
         access: 'open', existingPlaceId: '', entities: [] };

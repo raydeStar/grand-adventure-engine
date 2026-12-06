@@ -279,7 +279,8 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
     {
         var schema = JsonNode.Parse(ExplorationSchema.GetRawText())!;
         schema["properties"]!["outcome"]!["enum"] = JsonSerializer.SerializeToNode(input.AllowedOutcomes);
-        var local = (LocalExplorationEnabled || input.RoomLead is not null) && input.Action is "observe" or "inquire" or "search";
+        var local = RoomLeadsEnabled && input.Action == "observe" ||
+            (LocalExplorationEnabled || input.RoomLead is not null) && input.Action is "observe" or "inquire" or "search";
         var memory = config.GetValue("FirstContact:Uncharted:NarrativeMemory", true);
         var localSearch = memory && !local && input.Action == "search"
             ? "\nThis is a local search. Use encounter if it reveals a new entity. An obstacle or nothing always requires an empty entities array and an empty existingPlaceId."

@@ -140,3 +140,35 @@ public sealed class UnchartedRoomLeadTests(UnchartedRoomLeadFixture host, ITestO
 
 public sealed class UnchartedRoomLeadFixture() : UnchartedFixture(agendas: false, localExploration: true,
     consequentialPassages: true, roomLeads: true, encounterPalette: ["mechanism", "resident", "discovery"]);
+
+public sealed class UnchartedRoomObservationTests(UnchartedRoomObservationFixture host) : IClassFixture<UnchartedRoomObservationFixture>
+{
+    [Fact]
+    public async Task ListeningWithoutAnAnchorCannotMoveTheExplorer()
+    {
+        const string campaign = "room-lead-observe-unfocused";
+        using var gm = host.CreateAdminClient();
+        using var player = host.CreateUserClient();
+        FirstContactPanel.EnableWrites(gm, player);
+        await UnchartedLiveTests.PrepareAsync(gm, campaign, holdout: true);
+        var start = await LocalExplorationPanel.LookAsync(player, campaign);
+        Assert.Null(start.Place.ArrivalLeadEntityId);
+
+        host.Explorer.ProposalSelector = _ => new("location", "Hidden Niche", "A niche beyond the ledge.", "open", "", []);
+        using var rejected = await LocalExplorationPanel.SendAsync(player, campaign,
+            LocalExplorationPanel.Turn(start, "Listen for signs of activity near the gull ledge."));
+        Assert.Equal(HttpStatusCode.BadGateway, rejected.StatusCode);
+        Assert.Equal("observe", host.Explorer.LastInput!.Action);
+        Assert.Equal(new[] { "observed" }, host.Explorer.LastInput!.AllowedOutcomes);
+        Assert.Empty((await LocalExplorationPanel.LookAsync(player, campaign)).Passages);
+
+        host.Explorer.ProposalSelector = _ => new("observed", "", "Wind passes across the ledge.", "open", "", []);
+        var listening = await SidePassagePanel.PlayAsync(player, campaign, "Listen near the gull ledge.");
+        Assert.Equal(start.Place.Id, listening.SceneId);
+        Assert.Equal("observed", listening.Outcome);
+        Assert.Null(listening.RoomAction);
+        Assert.Empty((await LocalExplorationPanel.LookAsync(player, campaign)).Passages);
+    }
+}
+
+public sealed class UnchartedRoomObservationFixture() : UnchartedFixture(agendas: false, roomLeads: true);
