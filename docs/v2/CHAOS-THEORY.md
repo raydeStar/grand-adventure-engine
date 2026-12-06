@@ -437,3 +437,32 @@ foreach ($enabled in @('true', 'false')) {
     if ($LASTEXITCODE) { throw "The benchmark with clues=$enabled failed." }
 }
 ```
+
+| Arm and adventure | Accepted / planned | Blocked | Rejected | Exact planned returns | Clues found / confirmed / returned from | Detour commands |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 62/64 | 11 | 2 | 6 | 0 / 0 / 0 | 0 |
+| Control, maritime soundings | 64/64 | 9 | 0 | 6 | 0 / 0 / 0 | 0 |
+| Clues, department dispatch | 58/64 | 10 | 6 | 7 | 6 / 3 / 3 | 9 |
+| Clues, maritime soundings | 63/64 | 12 | 1 | 3 | 7 / 1 / 1 | 3 |
+
+All 12 detour commands worked through existing passages and the recorded clue action, with no model calls during detours. Both arms recorded zero missed returns and unfinished fights. On the 128 planned commands, accepted outcomes other than blocked fell from 106 to 99, and validation rejections rose from two to seven. Fixture changes rose from three to five. The candidate met the delivery threshold in the office. It fell short at sea, where all seven clues pointed to Mara Venn by the lower moorings and the explorer moved beyond the tested return routes after the first follow-up.
+
+| Arm and adventure | Model calls | Input tokens | Output tokens | Model p50 | Model p95 | Turn-loop wall time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 37 | 523,726 | 24,187 | 16.0 s | 25.6 s | 9m 47s |
+| Control, maritime soundings | 39 | 557,527 | 25,496 | 15.1 s | 25.8 s | 10m 9s |
+| Clues, department dispatch | 35 | 493,963 | 26,698 | 16.5 s | 26.4 s | 10m 28s |
+| Clues, maritime soundings | 45 | 653,433 | 31,958 | 15.8 s | 23.2 s | 12m 36s |
+
+| Assistant transcript review | Creativity | Coherence | Agency | Personality | Avoidance of repetition | Continuity |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 4/5 | 3/5 | 3/5 | 5/5 | 2/5 | 3/5 |
+| Control, maritime soundings | 3/5 | 3/5 | 3/5 | 4/5 | 3/5 | 4/5 |
+| Clues, department dispatch | 4/5 | 3/5 | 4/5 | 5/5 | 3/5 | 4/5 |
+| Clues, maritime soundings | 3/5 | 3/5 | 3/5 | 4/5 | 2/5 | 3/5 |
+
+The office control had a bench that appealed its own rear surface. Many later scenes returned to forms, witnesses, and unpaid liabilities. The candidate connected its hoist plate, arrival board, and misplaced place setting to Mervin. The board referred to the earlier consultation, and the place setting turned out to be an office transfer. These were usable callbacks amid recurring audits. At sea, both arms relied on loose fittings, metal knocks, initials, and evidence of old repairs. The control also introduced an injured gull tangled in a pulley line and a disused signal hearth. The candidate's early mooring tag gave one reason to return, while the subsequent clues repeatedly led back to the same person. Neither adventure reached 4/5. Keep the feature opt-in and measure whether the resident choices give explorers more reachable leads and distinct consequences before spending another long comparison.
+
+The raw reports are `chaos-luna-xhigh-clue-long-candidate-1.trx` and `chaos-luna-xhigh-clue-long-control-1.trx`. The local review packet at `TestResults/chaos-luna-clue-blind/transcripts` contains four anonymized transcripts. Each has 64 planned commands, with recovery and clue detours on separately labeled lines. The arm mapping is outside the transcript directory.
+
+The final Release suite passed 903 tests with 20 gated or unavailable-backend skips. NuGet reported zero vulnerable direct or transitive dependencies across the solution.

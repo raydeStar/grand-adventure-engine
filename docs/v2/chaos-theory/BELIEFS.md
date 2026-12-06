@@ -30,4 +30,6 @@
 
 **Clue evidence** — Two matched Luna runs each delivered four confirmed follow-ups with four model calls, compared with zero in control. The player could return by an ordinary route and present evidence. The resident's knowledge and the paths were scripted in the pilot, while Luna chose the artifact and supplied the interpretation. Chromium recovered a confirmed clue after restart. [Paired development results](../CHAOS-THEORY.md#evidence-a-resident-can-corroborate)
 
-**Next action** — Test unprompted return visits during longer adventures. Hold the story setup and invitation to search fixed, and see whether players find enough cross-scene clues to change the choices they make and reduce repetition.
+**Long clue evidence** — The candidate confirmed three office clues and one maritime clue without spending additional model calls on the detours. The office revisits developed a recurring resident’s role. All seven maritime clues pointed to the same surveyor, and the route moved beyond the tested return distance. Repetition avoidance reached 3/5 in the office and 2/5 at sea, with seven rejected planned turns versus two in the control. [Matched long adventures](../CHAOS-THEORY.md#long-adventures-with-clue-follow-ups)
+
+**Next action** — Test whether route-aware resident choices make cross-scene clues usable as the expedition moves. Measure successful returns and distinct consequences before running another whole-adventure comparison.
