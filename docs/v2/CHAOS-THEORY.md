@@ -912,3 +912,36 @@ The two-choice version cleared both bars. In the office, a clerk compared the st
 Ten focused Release integration tests and the full Debug suite passed again with the two-choice code. The full run passed 918 tests with 30 gated skips. The NuGet audit found no vulnerable dependencies in the nine projects.
 
 For the long comparison, use the same OAuth, schema, combat recovery, encounter consequence, room lead, scoped dialogue and clue settings as the earlier encounter-consequence comparison. Keep proposal examples omitted and the side destination discovery flag off in both arms. Run `RunsTwoAnchoredAdventures` with `GAE_UNCHARTED_LIVE_ARRIVAL_ANCHORS` set to `false` for the control and `true` for the candidate. This test imports the additional original notes before play. Both arms then use the same 64 planned commands per setting.
+
+#### Matched source-rich adventures
+
+Both arms used `6685cef` with Codex OAuth `gpt-5.6-luna` at `xhigh`. Both imported the same additional original notes, published their claims before play and used the same exploration policy.
+
+| Arm and adventure | Accepted / planned | Blocked | Rejected | Exact returns | Optional visits / returns | Clues confirmed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 60/64 | 8 | 4 | 5 | 2 / 2 | 3 |
+| Control, maritime soundings | 62/64 | 9 | 2 | 7 | 2 / 2 | 2 |
+| Anchor choices, department dispatch | 64/64 | 10 | 0 | 8 | 3 / 3 | 3 |
+| Anchor choices, maritime soundings | 62/64 | 10 | 2 | 8 | 2 / 2 | 3 |
+
+The candidate accepted 126 of 128 planned turns compared with 122 in control. Accepted unblocked turns were 106 and 105. Both arms recorded zero missed returns, unfinished fights, combat-blocked planned turns and rejected clue-detour actions. The two failed candidate proposals came from maritime investigations. One supplied incompatible fields and one named an ineligible clue object or resident.
+
+| Arm and adventure | Model calls | Input tokens | Output tokens | Model p50 | Model p95 | Turn-loop wall time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 31 | 456,850 | 24,841 | 14.5 s | 38.1 s | 9m 22s |
+| Control, maritime soundings | 33 | 484,626 | 21,920 | 14.4 s | 37.7 s | 8m 45s |
+| Anchor choices, department dispatch | 28 | 411,476 | 22,967 | 13.0 s | 45.2 s | 8m 40s |
+| Anchor choices, maritime soundings | 28 | 410,023 | 20,464 | 13.3 s | 35.1 s | 7m 51s |
+
+| Assistant transcript review | Creativity | Coherence | Agency | Personality | Avoidance of repetition | Continuity |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, department dispatch | 3/5 | 3/5 | 3/5 | 4/5 | 2/5 | 4/5 |
+| Control, maritime soundings | 3/5 | 3/5 | 4/5 | 4/5 | 3/5 | 4/5 |
+| Anchor choices, department dispatch | 4/5 | 3/5 | 4/5 | 4/5 | 4/5 | 4/5 |
+| Anchor choices, maritime soundings | 4/5 | 3/5 | 4/5 | 4/5 | 4/5 | 4/5 |
+
+The office candidate connected the echo check, anonymous return ledgers, a rehearsal for a false chime, counterweight food deliveries and singing receipts to different places and decisions. The recovered casing mark linked the rehearsal and dispatch records. The maritime candidate used weather flags, storm-carried fish, drift seeds, a line of shed crab shells and kiln-warmed listening tubes. Quiet-visit cloths returned at the moorings, where the explorer used the signal reel and followed the old mooring eye back to a resident. Some side-room descriptions still referred to their entrance barrier after entry. The new scenes carried distinct pressures through each adventure, with several recurring details supporting actual discoveries and route decisions.
+
+This is the first matched pair to meet the 4/5 target in both settings without a mechanical regression on the measured guardrails. The estimates describe one pair and assistant review. Keep the flag off by default while repeating the exact model, source corpus and commands. The confirmation runs the candidate first to check the result with the arm order reversed.
+
+The raw reports are `chaos-luna-anchors-long-control-1.trx` and `chaos-luna-anchors-long-candidate-1.trx`. The local review packet contains four anonymous transcripts at `TestResults/chaos-luna-anchor-choice-blind/transcripts`, with 64 planned turns in each. The arm key is separate.
