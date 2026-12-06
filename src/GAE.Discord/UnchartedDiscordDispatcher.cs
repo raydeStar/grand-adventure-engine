@@ -221,8 +221,7 @@ public sealed class UnchartedDiscordDispatcher(FirstContactStore store, IUnchart
             (scene.Agendas is { Count: > 0 } agendas ? "\n" + string.Join('\n', agendas.Select(agenda => agenda.Stage == "resolved"
                 ? $"Completed · {agenda.Npc} requested activation of {agenda.Fixture}."
                 : $"{(agenda.Stage == "urgent" ? "Urgent" : "Open")} · {agenda.Npc}: {agenda.Goal} Try `activate {agenda.Fixture}`.")) : "") +
-            (scene.FollowUps is { Count: > 0 } clues ? "\n" + string.Join('\n', clues.Select(clue => clue.Here
-                ? $"{clue.Artifact} · try `{clue.Command}`." : $"{clue.Artifact} · {clue.Resident} in {clue.Place}.")) : "") +
+            (scene.FollowUps is { Count: > 0 } clues ? "\n" + string.Join('\n', clues.Select(RenderFollowUp)) : "") +
             (scene.NearbyPlayers is { Count: > 0 } actors ? $"\nFellow explorers: {RenderList(actors.GroupBy(name => name).Select(group =>
                 group.Count() == 1 ? group.Key : $"{group.Key} ×{group.Count()}"))}" : "") +
             (scene.Rendezvous is { } rendezvous ? $"\nGM rendezvous: {rendezvous.Name}" : "");
@@ -234,6 +233,13 @@ public sealed class UnchartedDiscordDispatcher(FirstContactStore store, IUnchart
         (true, "npc") => $"{passage.Name} (closed, negotiate with {passage.Gatekeeper} about opening {passage.Name})",
         (true, "creature") => $"{passage.Name} (blocked by {passage.Gatekeeper})",
         _ => passage.Name + " (closed)"
+    };
+
+    private static string RenderFollowUp(UnchartedFollowUp clue) => (clue.Here, clue.NextPassage) switch
+    {
+        (true, _) => $"{clue.Artifact} · try `{clue.Command}`.",
+        (false, { } passage) => $"{clue.Artifact} · {clue.Resident} in {clue.Place}. Try `go {passage}`.",
+        _ => $"{clue.Artifact} · {clue.Resident} in {clue.Place}."
     };
 
     private static string RenderRoll(UnchartedRoll roll)

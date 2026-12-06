@@ -12,9 +12,9 @@ public sealed partial class FirstContactStore
 
     private static string ClueSubject(string artifact, string origin, string resident) => $"{artifact} from {origin} to {resident}";
 
-    private static Task<List<UnchartedKnownResident>> KnownClueResidentsAsync(NpgsqlConnection c, string campaign,
+    private Task<List<UnchartedKnownResident>> KnownClueResidentsAsync(NpgsqlConnection c, string campaign,
         string actor, PlaceRecord origin, CancellationToken ct)
-        => ReadAsync(c, null, """
+        => uncharted.RouteAwareCluesEnabled ? ReachableClueResidentsAsync(c, campaign, actor, origin, ct) : ReadAsync(c, null, """
             SELECT e.id,e.shape->>'name',p.shape->>'name',e.shape->>'description'
             FROM uc_discovery d JOIN uc_place p ON (p.campaign,p.id)=(d.campaign,d.place)
             JOIN uc_entity e ON (e.campaign,e.place)=(p.campaign,p.id)
@@ -35,17 +35,25 @@ public sealed partial class FirstContactStore
         return known;
     }
 
-    private static async Task<string> RecordClueAsync(NpgsqlConnection c, NpgsqlTransaction tx, string campaign,
+    private static async Task<string?> RecordClueAsync(NpgsqlConnection c, NpgsqlTransaction tx, string campaign,
         string actor, PlaceRecord origin, UnchartedClueDraft clue, UnchartedKnownResident resident, CancellationToken ct)
     {
         var artifact = WorldId(origin.Place.Id, WorldKey(clue.Artifact));
+        var routeAware = resident.RoundTripSteps is not null;
+        var returnablePlaces = routeAware
+            ? (await ReadClueRoutesAsync(c, tx, campaign, actor, origin, requireReturn: true, ct)).Keys.ToArray()
+            : [];
         var inserted = await WriteAsync(c, tx, """
             INSERT INTO uc_clue(campaign,artifact,resident,interpretation,subject_key,qualified_key)
             SELECT d.campaign,$5,e.id,$6,$7,$8 FROM uc_entity e JOIN uc_place p ON (p.campaign,p.id)=(e.campaign,e.place)
             JOIN uc_discovery d ON (d.campaign,d.place)=(p.campaign,p.id)
             WHERE d.campaign=$1 AND d.actor=$2 AND p.owner=$3 AND e.id=$4 AND e.shape->>'kind'='npc'
+                AND (NOT $9 OR p.id=ANY($10))
             """, ct, campaign, actor, origin.Owner, resident.Id, artifact, clue.Interpretation.Trim(),
-            TargetKey($"{clue.Artifact} to {resident.Name}"), TargetKey(ClueSubject(clue.Artifact, origin.Place.Name, resident.Name)));
+            TargetKey($"{clue.Artifact} to {resident.Name}"), TargetKey(ClueSubject(clue.Artifact, origin.Place.Name, resident.Name)),
+            routeAware, returnablePlaces);
+        if (inserted == 0 && routeAware)
+            return null;
         if (inserted != 1)
             throw Conflict("The clue's resident is no longer available to this explorer.");
         return await DiscoverClueAsync(c, tx, campaign, actor, origin, artifact, ct)
@@ -89,12 +97,14 @@ public sealed partial class FirstContactStore
             """, r => new KnownClue(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4),
                 r.GetString(5), r.GetString(6), r.GetBoolean(7)), ct, campaign, actor, owner, current, target, limit);
 
-    private static async Task<UnchartedScene> AttachCluesAsync(NpgsqlConnection c, string campaign, string actor,
+    private async Task<UnchartedScene> AttachCluesAsync(NpgsqlConnection c, string campaign, string actor,
         WorldSnapshot snapshot, UnchartedScene scene, CancellationToken ct)
     {
         var clues = await ReadCluesAsync(c, null, campaign, actor, snapshot.Current.Owner, scene.Place.Id, "", 6, ct);
+        var routes = uncharted.RouteAwareCluesEnabled && clues.Any(clue => !clue.Confirmed && clue.PlaceId != scene.Place.Id)
+            ? await ReadClueRoutesAsync(c, null, campaign, actor, snapshot.Current, requireReturn: false, ct) : null;
         var followUps = clues.Select(clue => new UnchartedFollowUp(clue.Artifact, clue.Resident, clue.Place, clue.Command,
-                clue.PlaceId == scene.Place.Id, clue.Confirmed)).ToArray();
+                clue.PlaceId == scene.Place.Id, clue.Confirmed, clue.Confirmed ? null : routes?.GetValueOrDefault(clue.PlaceId)?.FirstPassage)).ToArray();
         return followUps.Length == 0 ? scene : scene with { FollowUps = followUps };
     }
 

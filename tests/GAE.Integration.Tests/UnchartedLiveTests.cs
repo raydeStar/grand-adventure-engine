@@ -346,23 +346,31 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
     [UnchartedLiveFact]
     public Task RunsTwoClueAdventures() => RunLongAdventuresAsync(host, host.Usage, output, combatAware: true, pursueClues: true);
 
+    [UnchartedLiveFact]
+    public Task RunsTwoReachableClueAdventures() => RunLongAdventuresAsync(host, host.Usage, output, combatAware: true,
+        pursueClues: true, clueTravelLimit: 4, unlockedClueRoutes: true);
+
     internal sealed record ClueRun(int Found, int Attempted, int Confirmed, int Returned, int Actions, int MissedReturns);
     private enum AdventureTurn { Planned, CombatRecovery, FollowUp }
 
     internal static async Task<ClueRun[]> RunLongAdventuresAsync(GaeWebApplicationFactory host, ContactUsageLog? usage,
-        ITestOutputHelper output, bool combatAware, bool pursuePassages = false, bool pursueClues = false)
+        ITestOutputHelper output, bool combatAware, bool pursuePassages = false, bool pursueClues = false,
+        int clueTravelLimit = 2, bool unlockedClueRoutes = false, string campaignPrefix = "chaos")
     {
         using var gm = host.CreateAdminClient();
         using var player = host.CreateUserClient();
         FirstContactPanel.EnableWrites(gm, player);
         if (pursueClues)
-            output.WriteLine($"ADVENTURE-CONFIG clue_followups={host.Services.GetRequiredService<IUnchartedModel>().ClueFollowUpsEnabled}");
+        {
+            var model = host.Services.GetRequiredService<IUnchartedModel>();
+            output.WriteLine($"ADVENTURE-CONFIG clue_followups={model.ClueFollowUpsEnabled} route_aware_clues={model.RouteAwareCluesEnabled} clue_travel_limit={clueTravelLimit} unlocked_clue_routes={unlockedClueRoutes}");
+        }
         return [await RunAdventureAsync("dispatch", OfficeAdventure, maritime: false),
             await RunAdventureAsync("soundings", MaritimeAdventure, maritime: true)];
 
         async Task<ClueRun> RunAdventureAsync(string label, AdventureLeg[] legs, bool maritime)
         {
-            var campaign = $"chaos-{label}";
+            var campaign = $"{campaignPrefix}-{label}";
             await PrepareAsync(gm, campaign, maritime);
             var usageStart = usage?.Samples.Count ?? 0;
             var clock = Stopwatch.StartNew();
@@ -391,6 +399,7 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
             var clueActions = 0;
             var clueMissedReturns = 0;
             var journalStart = (await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(player, $"{campaign}/uncharted/journal")).Length;
+            Assert.Equal(0, journalStart);
             foreach (var leg in legs)
             {
                 var start = await Look();
@@ -485,8 +494,8 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
                     if (destinations.Length != 1)
                         continue;
                     var residentPlace = destinations[0].Place.Id;
-                    var outward = KnownCluePath(knownPlaces, start.Place.Id, residentPlace);
-                    var back = KnownCluePath(knownPlaces, residentPlace, start.Place.Id);
+                    var outward = KnownCluePath(knownPlaces, start.Place.Id, residentPlace, clueTravelLimit, unlockedClueRoutes);
+                    var back = KnownCluePath(knownPlaces, residentPlace, start.Place.Id, clueTravelLimit, unlockedClueRoutes);
                     if (outward is null || back is null)
                         continue;
 
@@ -503,7 +512,7 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
                         clueConfirmations++;
 
                     var current = await Look();
-                    var returnPath = KnownCluePath(knownPlaces, current.Place.Id, start.Place.Id);
+                    var returnPath = KnownCluePath(knownPlaces, current.Place.Id, start.Place.Id, clueTravelLimit, unlockedClueRoutes);
                     if (returnPath is not null && await WalkCluePathAsync(returnPath) && (await Look()).Place.Id == start.Place.Id)
                     {
                         if (confirmed)
@@ -521,7 +530,7 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
                 foreach (var step in path)
                 {
                     var current = await Look();
-                    if (!current.Passages.Any(edge => IsKnownOpen(edge) && edge.Name == step.Name && edge.DestinationId == step.DestinationId) ||
+                    if (!current.Passages.Any(edge => IsKnownOpen(edge, unlockedClueRoutes) && edge.Name == step.Name && edge.DestinationId == step.DestinationId) ||
                         await Send("follow clue", "go " + step.Name, AdventureTurn.FollowUp) is not { Outcome: "arrived", SceneId: var id } ||
                         id != step.DestinationId)
                         return false;
@@ -652,26 +661,33 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
             => First(scene, entity => entity.Kind == "feature" && !entity.Active && entity.Name.StartsWith("Release for ", StringComparison.Ordinal));
     }
 
-    private static bool IsKnownOpen(UnchartedPassage passage)
-        => passage is { Blocked: false, Access: "open", DestinationId: not null };
+    private static bool IsKnownOpen(UnchartedPassage passage, bool unlockedClueRoutes)
+        => passage is { Blocked: false, DestinationId: not null } &&
+            (passage.Access == "open" || unlockedClueRoutes && passage.Access == "control");
 
     private static IReadOnlyList<UnchartedPassage>? KnownCluePath(IReadOnlyDictionary<string, UnchartedScene> places,
-        string from, string destination)
+        string from, string destination, int limit, bool unlockedClueRoutes)
     {
         if (from == destination)
             return [];
-        var open = places[from].Passages.Where(IsKnownOpen).OrderBy(passage => passage.Name, StringComparer.Ordinal).ToArray();
-        var direct = open.FirstOrDefault(passage => passage.DestinationId == destination);
-        if (direct is not null)
-            return [direct];
-
-        foreach (var first in open)
+        var seen = new HashSet<string>(StringComparer.Ordinal) { from };
+        var queue = new Queue<(string Place, UnchartedPassage[] Path)>();
+        queue.Enqueue((from, []));
+        while (queue.TryDequeue(out var current))
         {
-            if (!places.TryGetValue(first.DestinationId!, out var middle))
+            if (current.Path.Length >= limit || !places.TryGetValue(current.Place, out var scene))
                 continue;
-            var second = middle.Passages.FirstOrDefault(passage => IsKnownOpen(passage) && passage.DestinationId == destination);
-            if (second is not null)
-                return [first, second];
+            foreach (var edge in scene.Passages.Where(passage => IsKnownOpen(passage, unlockedClueRoutes))
+                .OrderBy(passage => passage.Name, StringComparer.Ordinal))
+            {
+                var next = edge.DestinationId!;
+                if (!seen.Add(next))
+                    continue;
+                UnchartedPassage[] path = [..current.Path, edge];
+                if (next == destination)
+                    return path;
+                queue.Enqueue((next, path));
+            }
         }
         return null;
     }
@@ -835,7 +851,8 @@ public sealed class UnchartedLiveFixture : GaeWebApplicationFactory
             ["FirstContact:Uncharted:EncounterDirector"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR") ?? "false",
             ["FirstContact:Uncharted:LocalExploration"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_LOCAL_EXPLORATION") ?? "false",
             ["FirstContact:Uncharted:ConsequentialPassages"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CONSEQUENTIAL_PASSAGES") ?? "false",
-            ["FirstContact:Uncharted:ClueFollowUps"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CLUE_FOLLOWUPS") ?? "false"
+            ["FirstContact:Uncharted:ClueFollowUps"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CLUE_FOLLOWUPS") ?? "false",
+            ["FirstContact:Uncharted:RouteAwareClues"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CLUE_ROUTE_AWARE") ?? "false"
         }));
         builder.ConfigureLogging(logging => logging.AddProvider(Usage));
         builder.ConfigureServices(services =>

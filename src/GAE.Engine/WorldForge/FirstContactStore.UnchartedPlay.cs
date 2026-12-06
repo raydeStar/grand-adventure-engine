@@ -426,11 +426,9 @@ public sealed partial class FirstContactStore
             {
                 await AddWorldEntitiesAsync(c, tx, campaign, origin.Id, arrivals, ct);
                 newAgendaNpc = await InsertAgendaAsync(c, tx, campaign, origin.Id, arrivals, draft.Agenda, ct);
-                if (draft.Clue is { } found && proposal.ClueResident is { } resident)
-                {
-                    var hint = await RecordClueAsync(c, tx, campaign, actor, current.Current, found, resident, ct);
+                if (draft.Clue is { } found && proposal.ClueResident is { } resident &&
+                    await RecordClueAsync(c, tx, campaign, actor, current.Current, found, resident, ct) is { } hint)
                     description = $"{description} {hint}";
-                }
                 await BumpPlaceAsync(c, tx, campaign, origin.Id, ct);
             }
         }

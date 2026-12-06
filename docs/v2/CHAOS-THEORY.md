@@ -466,3 +466,41 @@ The office control had a bench that appealed its own rear surface. Many later sc
 The raw reports are `chaos-luna-xhigh-clue-long-candidate-1.trx` and `chaos-luna-xhigh-clue-long-control-1.trx`. The local review packet at `TestResults/chaos-luna-clue-blind/transcripts` contains four anonymized transcripts. Each has 64 planned commands, with recovery and clue detours on separately labeled lines. The arm mapping is outside the transcript directory.
 
 The final Release suite passed 903 tests with 20 gated or unavailable-backend skips. NuGet reported zero vulnerable direct or transitive dependencies across the solution.
+
+### Reachable clue follow-ups
+
+The last maritime run pointed all seven clues to one known surveyor even as the expedition left her part of the map. Use `ebb3cdb` as the comparison reference. Test a route-aware version of clue follow-ups. The host supplies residents reachable through already visited, currently traversable routes in both directions. Use the number of clues an explorer already has with a resident and the route distance to order otherwise eligible residents. The dashboard and Discord can show the next known passage toward the chosen resident. Players still choose and take each step through the ordinary turn endpoint.
+
+Compare four ordinary searches in two original settings, with clue follow-ups on in both arms and route guidance enabled in the candidate. Give each search two established residents with useful expertise, one behind a closed route at search time. Record whether the model chooses a resident the player can reach and consult, then verify the ordinary return. Predict at least three completed follow-ups in the candidate with no stranded or invalid recipients, and at least two fewer stranded leads than the control if the first behavior check reveals that many. Keep the first comparison to eight Codex OAuth Luna xhigh requests. This checks reachability and whether the consultation still reveals something. The original 4/5 requirement still depends on separate longer adventures and their mechanical results.
+
+The first pilot completed all four consultations in both arms. Every control search also picked the reachable witness. The detours ran without model calls. The four control proposals used 57,969 input tokens and 2,640 output tokens in 62.4 seconds of model time. The four route-aware proposals used 53,588 input tokens and 3,345 output tokens in 75.0 seconds. The short panel verified the new contract and directions. It gave no evidence of fewer stranded clues. The raw result is `gae-clue-routes-luna-xhigh-1.trx`.
+
+The PostgreSQL tests also covered a closed route, an unlocked control, player-scoped discoveries, and a gate that closed while the model was producing a clue. The latter saved the found object and kept the unreachable follow-up out of the journal. Both Chromium scenarios passed with route awareness on and off, including use of the passage button and recovery of the confirmed clue after restarting the dashboard.
+
+For the pilot, use the [OAuth environment](#codex-oauth-and-luna), then run `dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~ComparesReachableClueFollowUps` with `GAE_UNCHARTED_LIVE_CLUE_ROUTE_COMPARISON=true`. To play through the scripted Chromium demonstration, enable both `FirstContact__Uncharted__ClueFollowUps` and `FirstContact__Uncharted__RouteAwareClues` and run `pwsh -NoProfile -File scripts/test-first-contact.ps1 -Uncharted -Scripted`.
+
+### Long adventures with route-aware clues
+
+Run the existing 64 planned commands per setting with clue follow-ups enabled in both arms. Hold Codex OAuth Luna xhigh, the route director, scoped dialogue, and combat recovery fixed. Toggle only route awareness. Use the same travel policy in both arms. Follow up on at most three distinct clues per setting after the normal leg ends. Use up to four previously discovered, traversable passages in either direction, including controls that have already opened. Record detours separately and verify that each uses existing engine actions without a model call. Retain the four anonymous transcripts.
+
+Expect at least two interpretations with successful return trips in each candidate setting. Check whether more leads can actually be used than in the control without more rejected planned commands, missed returns, or unfinished fights. Score the same narrative dimensions and retain the 4/5 repetition target. Run one pair to see what happens in ordinary play before planning any repeat or promotion. The candidate and control use the same additional travel budget. Treat the earlier two-edge comparison as historical evidence.
+
+Fresh scripted campaigns verified all 128 planned commands and three complete detours per setting under both travel policies. To reproduce the live comparison, start with the [OAuth environment](#codex-oauth-and-luna), then run these commands from the repository root with Docker running. Build once for both arms.
+
+```powershell
+$env:GAE_UNCHARTED_LIVE_TRANSPORT = 'schema'
+$env:GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR = 'true'
+$env:GAE_UNCHARTED_LIVE_LOCAL_EXPLORATION = 'false'
+$env:GAE_UNCHARTED_LIVE_CONSEQUENTIAL_PASSAGES = 'false'
+$env:GAE_UNCHARTED_LIVE_CLUE_FOLLOWUPS = 'true'
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+dotnet build tests/GAE.Integration.Tests -c Release
+if ($LASTEXITCODE) { throw 'The benchmark build failed.' }
+foreach ($enabled in @('false', 'true')) {
+    $env:GAE_UNCHARTED_LIVE_CLUE_ROUTE_AWARE = $enabled
+    dotnet test tests/GAE.Integration.Tests -c Release --no-build `
+        --filter 'FullyQualifiedName~RunsTwoReachableClueAdventures' `
+        --logger "trx;LogFileName=chaos-reachable-clues-$stamp-$enabled.trx"
+    if ($LASTEXITCODE) { throw "The benchmark with route awareness=$enabled failed." }
+}
+```

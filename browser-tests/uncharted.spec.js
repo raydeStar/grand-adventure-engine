@@ -9,6 +9,7 @@ const baseURL = process.env.PLAYWRIGHT_BASE_URL;
 const scripted = process.env.GAE_UNCHARTED_BROWSER_SCRIPTED === 'true';
 const sidePassages = scripted && process.env.FirstContact__Uncharted__ConsequentialPassages?.toLowerCase() === 'true';
 const clueFollowUps = scripted && process.env.FirstContact__Uncharted__ClueFollowUps?.toLowerCase() === 'true';
+const routeAwareClues = clueFollowUps && process.env.FirstContact__Uncharted__RouteAwareClues?.toLowerCase() === 'true';
 
 test.describe('Uncharted Territory', () => {
   test.skip(process.env.GAE_UNCHARTED_BROWSER !== 'true', 'Use the disposable Uncharted demo launcher.');
@@ -155,10 +156,17 @@ test.describe('Uncharted Territory', () => {
         expect((await send(first, 'search beneath the shelf')).outcome).toBe('encounter');
         const clueList = first.getByRole('list', { name: 'Clue follow-ups' });
         await expect(clueList).toContainText('Folded Dispatch Docket');
-        await expect(clueList.getByRole('button')).toHaveCount(0);
+        const nextPassage = clueList.getByRole('button', { name: /^Toward Bureau of Unauthorized Air via / });
+        if (routeAwareClues) await expect(nextPassage).toBeVisible();
+        else await expect(clueList.getByRole('button')).toHaveCount(0);
         await second.getByRole('button', { name: 'Look', exact: true }).click();
         await expect(second.getByRole('list', { name: 'Clue follow-ups' })).not.toBeVisible();
-        expect((await send(first, 'back')).outcome).toBe('arrived');
+        if (routeAwareClues) {
+          await nextPassage.click();
+          await expect(first.locator('#place')).toHaveText('Bureau of Unauthorized Air');
+        } else {
+          expect((await send(first, 'back')).outcome).toBe('arrived');
+        }
         await clueList.getByRole('button', { name: 'Show Folded Dispatch Docket to Clerk Merrow' }).click();
         await expect(first.locator('#log')).toContainText('redirected the late delivery to the old kitchen hoist');
         await expect(clueList).toContainText('Confirmed');

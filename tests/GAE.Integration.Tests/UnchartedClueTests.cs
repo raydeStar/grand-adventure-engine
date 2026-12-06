@@ -15,8 +15,10 @@ public sealed class UnchartedClueTests(UnchartedClueFixture host, ITestOutputHel
     private const string Answer = "The three cuts came from a late crossing during the spring survey.";
     private const string Search = "search beneath the low shelf";
 
-    [Fact]
-    public async Task RehearsesTheLongAdventuresWithThreeClueDetoursPerSetting()
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(4, true)]
+    public async Task RehearsesTheLongAdventuresWithThreeClueDetoursPerSetting(int travelLimit, bool unlockedRoutes)
     {
         host.Explorer.ProposalSelector = input =>
         {
@@ -35,7 +37,9 @@ public sealed class UnchartedClueTests(UnchartedClueFixture host, ITestOutputHel
                 : new("nothing", "", "There is nothing else immediately visible.", "open", "", []);
         };
 
-        var runs = await UnchartedLiveTests.RunLongAdventuresAsync(host, usage: null, output, combatAware: true, pursueClues: true);
+        var runs = await UnchartedLiveTests.RunLongAdventuresAsync(host, usage: null, output, combatAware: true,
+            pursueClues: true, clueTravelLimit: travelLimit, unlockedClueRoutes: unlockedRoutes,
+            campaignPrefix: $"clue-rehearsal-{travelLimit}");
 
         Assert.All(runs, run =>
         {

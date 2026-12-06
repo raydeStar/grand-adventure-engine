@@ -33,6 +33,18 @@ public sealed class UnchartedClueLiveTests(UnchartedLiveFixture host, ITestOutpu
             "search the old kiln supports for evidence of the last firing")
     ];
 
+    private static readonly SearchCase[] RouteCases =
+    [
+        new("night-counter", false, "Night Clerk Pel", "Pel carried the overnight dockets and watched the transfer stamp change from a rectangle to a crescent.",
+            "A drawer contains overnight dockets from before and after the transfer stamp changed.", "search the docket drawer for the changed transfer mark"),
+        new("boiler-audit", false, "Gasket Inspector Nell", "Nell witnessed a boiler inspection. Two diagonal perforations marked the check done while the boiler cooled.",
+            "A bench holds torn boiler checks. Several still show their perforations.", "search the boiler slips for evidence of the cooling inspection"),
+        new("spare-lamps", true, "Lamplighter Edda", "Edda collected hand lamps. An upward nick on the buckle marked the lamp moved to the higher ledge during a storm.",
+            "The store contains old lamp straps and buckles from the move to the higher ledge.", "search the lamp straps for a sign of the storm relocation"),
+        new("drift-net", true, "Netmender Ruven", "Ruven salvaged the drift nets. A double square knot on a float records the net that tore at the eastern rocks.",
+            "Discarded floats from the torn nets fill a box, with parts of the knots still attached.", "search the old floats for evidence of the tear at the eastern rocks")
+    ];
+
     [UnchartedClueFact]
     public async Task ComparesCluesThatCanBeShownToAKnownResident()
     {
@@ -57,6 +69,101 @@ public sealed class UnchartedClueLiveTests(UnchartedLiveFixture host, ITestOutpu
         output.WriteLine($"CLUE-GATE control={before} candidate={after} cases={Cases.Length}");
         Assert.Equal(0, before);
         Assert.True(after >= 3, $"Deliver at least three follow-up interpretations. Candidate {after}/{Cases.Length}.");
+    }
+
+    [UnchartedClueRouteFact]
+    public async Task ComparesReachableClueFollowUps()
+    {
+        using var control = host.WithWebHostBuilder(builder => Configure(builder, enabled: true));
+        using var candidate = host.WithWebHostBuilder(builder => Configure(builder, enabled: true, routeAware: true));
+        var observed = new List<(string Arm, string Outcome)>();
+        for (var index = 0; index < RouteCases.Length; index++)
+        {
+            var pair = index % 2 == 0 ? new[] { ("control", control), ("candidate", candidate) }
+                : new[] { ("candidate", candidate), ("control", control) };
+            foreach (var (arm, app) in pair)
+                observed.Add((arm, await RunRouteCaseAsync(app, arm, RouteCases[index])));
+        }
+
+        var candidateCompleted = observed.Count(result => result is ("candidate", "confirmed"));
+        var controlCompleted = observed.Count(result => result is ("control", "confirmed"));
+        var controlStranded = observed.Count(result => result is ("control", "stranded"));
+        var candidateStranded = observed.Count(result => result is ("candidate", "stranded"));
+        output.WriteLine($"ROUTE-GATE control_completed={controlCompleted} candidate_completed={candidateCompleted} control_stranded={controlStranded} candidate_stranded={candidateStranded}");
+        Assert.True(candidateCompleted >= 3, $"Expected at least three reachable consultations, observed {candidateCompleted}.");
+        Assert.Equal(0, candidateStranded);
+        Assert.DoesNotContain(observed, item => item is ("candidate", "rejected"));
+    }
+
+    private async Task<string> RunRouteCaseAsync(WebApplicationFactory<Program> app, string arm, SearchCase test)
+    {
+        using var gm = await UnchartedCluePanel.LoginAsync(app.CreateClient(), GaeWebApplicationFactory.DefaultAdminUsername,
+            GaeWebApplicationFactory.DefaultAdminPassword);
+        using var player = await UnchartedCluePanel.LoginAsync(app.CreateClient(), GaeWebApplicationFactory.DefaultUserUsername,
+            GaeWebApplicationFactory.DefaultUserPassword);
+        FirstContactPanel.EnableWrites(gm, player);
+        var campaign = $"clue-route-{arm}-{test.Id}";
+        await UnchartedLiveTests.PrepareAsync(gm, campaign, holdout: test.Maritime);
+        const string director = "Chief Registrar Talwick";
+        app.Services.GetRequiredService<CluePanelModel>().SelectSetup = target => target == "director office"
+            ? new("location", "Director Office", "The director keeps the full collection of ledgers in this office.", "control", "",
+                [new("npc", director, $"Talwick compiled and personally verified these official records. {test.Expertise}")])
+            : UnchartedCluePanel.Setup(target, new("npc", test.Resident, test.Expertise), "A witness stores working papers here.", test.Store);
+
+        var archive = await PlayAsync(player, campaign, "go survey archive");
+        Assert.Equal("arrived", archive.Outcome);
+        await PlayAsync(player, campaign, "back");
+        Assert.Equal("blocked", (await PlayAsync(player, campaign, "go director office")).Outcome);
+        Assert.Equal("changed", (await PlayAsync(player, campaign, "activate Release for director office")).Outcome);
+        Assert.Equal("arrived", (await PlayAsync(player, campaign, "go director office")).Outcome);
+        await PlayAsync(player, campaign, "back");
+        Assert.Equal("changed", (await PlayAsync(player, campaign, "deactivate Release for director office")).Outcome);
+        var store = await PlayAsync(player, campaign, "go store room");
+        Assert.Equal("arrived", store.Outcome);
+
+        var usageStart = host.Usage.Samples.Count;
+        using var search = await player.PostAsJsonAsync(FirstContactPanel.Route($"{campaign}/uncharted/turns"),
+            new UnchartedTurn(Guid.NewGuid(), store.SceneId, store.Version, test.Search));
+        foreach (var usage in host.Usage.Samples.Skip(usageStart)) output.WriteLine($"ROUTE-USAGE {arm} {test.Id} | {usage}");
+        Assert.Equal(usageStart + 1, host.Usage.Samples.Count);
+        if (!search.IsSuccessStatusCode)
+            return Record("rejected", await search.Content.ReadAsStringAsync());
+
+        var found = (await search.Content.ReadFromJsonAsync<UnchartedResult>())!;
+        var current = await LookAsync(player, campaign);
+        Assert.Equal(store.SceneId, current.Place.Id);
+        if (current.FollowUps is not { Count: 1 } clues)
+            return Record("missed", found.Message);
+
+        var clue = clues[0];
+        if (arm == "candidate")
+            Assert.Equal(current.Passages.Single(passage => passage.DestinationId is not null).Name, clue.NextPassage);
+        Assert.Equal("arrived", (await PlayAsync(player, campaign, clue.NextPassage is { } first ? "go " + first : "back")).Outcome);
+        var junction = await LookAsync(player, campaign);
+        var remaining = Assert.Single(junction.FollowUps!);
+        var visit = await PlayAsync(player, campaign, remaining.NextPassage is { } next ? "go " + next
+            : clue.Resident == director ? "go director office" : "go survey archive");
+        if (visit.Outcome == "blocked")
+        {
+            Assert.Equal(store.SceneId, (await PlayAsync(player, campaign, "go store room")).SceneId);
+            Assert.Equal(usageStart + 1, host.Usage.Samples.Count);
+            return Record("stranded", $"{clue.Resident} | {found.Message}");
+        }
+
+        Assert.Equal(archive.SceneId, visit.SceneId);
+        var confirmation = await PlayAsync(player, campaign, clue.Command);
+        Assert.Equal("encounter", confirmation.Outcome);
+        Assert.True(Assert.Single((await LookAsync(player, campaign)).FollowUps!).Confirmed);
+        await PlayAsync(player, campaign, "back");
+        Assert.Equal(store.SceneId, (await PlayAsync(player, campaign, "go store room")).SceneId);
+        Assert.Equal(usageStart + 1, host.Usage.Samples.Count);
+        return Record("confirmed", $"{found.Message} | {confirmation.Message}");
+
+        string Record(string outcome, string text)
+        {
+            output.WriteLine($"ROUTE {arm} {test.Id} | {outcome} | {text}");
+            return outcome;
+        }
     }
 
     private async Task<bool> RunAsync(WebApplicationFactory<Program> app, string arm, SearchCase test)
@@ -112,11 +219,12 @@ public sealed class UnchartedClueLiveTests(UnchartedLiveFixture host, ITestOutpu
         return delivered;
     }
 
-    private static void Configure(IWebHostBuilder builder, bool enabled)
+    private static void Configure(IWebHostBuilder builder, bool enabled, bool routeAware = false)
     {
         builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["FirstContact:Uncharted:ClueFollowUps"] = enabled.ToString(),
+            ["FirstContact:Uncharted:RouteAwareClues"] = routeAware.ToString(),
             ["FirstContact:Uncharted:ProposalTransport"] = "schema",
             ["FirstContact:Uncharted:NarrativeMemory"] = "false",
             ["FirstContact:Uncharted:Agendas"] = "false",
@@ -138,6 +246,7 @@ public sealed class UnchartedClueLiveTests(UnchartedLiveFixture host, ITestOutpu
     {
         internal Func<string, UnchartedProposal>? SelectSetup { get; set; }
         public bool ClueFollowUpsEnabled => live.ClueFollowUpsEnabled;
+        public bool RouteAwareCluesEnabled => live.RouteAwareCluesEnabled;
 
         public Task<UnchartedProposal> ProposeAsync(UnchartedInput input, CancellationToken ct)
             => input.Action == "travel" && SelectSetup is { } setup
@@ -155,5 +264,15 @@ public sealed class UnchartedClueFactAttribute : FactAttribute
         if (Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_PROVIDER") != "CodexCli" ||
             Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CLUE_COMPARISON") != "true")
             Skip = "This panel requires Codex OAuth and the clue comparison flag.";
+    }
+}
+
+public sealed class UnchartedClueRouteFactAttribute : FactAttribute
+{
+    public UnchartedClueRouteFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_PROVIDER") != "CodexCli" ||
+            Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CLUE_ROUTE_COMPARISON") != "true")
+            Skip = "This panel requires Codex OAuth and the clue route comparison flag.";
     }
 }

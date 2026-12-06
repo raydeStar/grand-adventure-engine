@@ -103,6 +103,8 @@
       const line = label('li', `${clue.artifact} · ${clue.resident} in ${clue.place}${clue.confirmed ? ' · Confirmed' : ''}`);
       if (clue.here)
         line.append(' ', button(`Show ${clue.artifact} to ${clue.resident}`, clue.command));
+      else if (clue.nextPassage)
+        line.append(' ', button(`Toward ${clue.place} via ${clue.nextPassage}`, 'go ' + clue.nextPassage));
       return line;
     }));
     $('history').replaceChildren(...scene.recentEvents.map(event => label('li', event)));

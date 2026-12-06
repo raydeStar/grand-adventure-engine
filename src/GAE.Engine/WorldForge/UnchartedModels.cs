@@ -35,7 +35,8 @@ public sealed record UnchartedScene(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<UnchartedFollowUp>? FollowUps = null);
 
 /// <summary>An explorer's discovered clue and the known resident who can interpret it.</summary>
-public sealed record UnchartedFollowUp(string Artifact, string Resident, string Place, string Command, bool Here, bool Confirmed);
+public sealed record UnchartedFollowUp(string Artifact, string Resident, string Place, string Command, bool Here, bool Confirmed,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NextPassage = null);
 
 /// <summary>Shows a resident's outstanding or fulfilled objective and the local object that matters to it.</summary>
 public sealed record UnchartedAgenda(string Npc, string Fixture, string Goal, string Stage);
@@ -116,7 +117,9 @@ public sealed record UnchartedInput(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<UnchartedKnownResident>? KnownResidents = null);
 
 /// <summary>Identifies an eligible resident in a previously visited location.</summary>
-public sealed record UnchartedKnownResident(string Id, string Name, string Place, string Description);
+public sealed record UnchartedKnownResident(string Id, string Name, string Place, string Description,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RoundTripSteps = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? PriorClues = null);
 
 /// <summary>Reminds proposals of recurring motifs, character motives and unresolved threads within the eligible viewpoint.</summary>
 public sealed record UnchartedNarrativeNote(string Concept, string Joke, string Motive, string Consequence, string Thread, string Device);
@@ -179,6 +182,9 @@ public interface IUnchartedModel
 
     /// <summary>Allows newly found clues to support later conversations with known residents.</summary>
     bool ClueFollowUpsEnabled => false;
+
+    /// <summary>Limits new cross-scene clues to known return routes and shows directions for existing clues.</summary>
+    bool RouteAwareCluesEnabled => false;
 
     /// <summary>Lists the enabled encounter focuses in their preferred order. An empty palette leaves exploration unchanged.</summary>
     IReadOnlyList<string> EncounterPalette => [];

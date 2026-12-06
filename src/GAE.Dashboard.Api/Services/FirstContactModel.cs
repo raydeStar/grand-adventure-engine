@@ -230,6 +230,9 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
     public bool ClueFollowUpsEnabled => config.GetValue<bool>("FirstContact:Uncharted:ClueFollowUps");
 
     /// <inheritdoc />
+    public bool RouteAwareCluesEnabled => config.GetValue<bool>("FirstContact:Uncharted:RouteAwareClues");
+
+    /// <inheritdoc />
     public IReadOnlyList<string> EncounterPalette => config.GetValue<bool>("FirstContact:Uncharted:EncounterDirector")
         ? config.GetSection("FirstContact:Uncharted:EncounterPalette").Get<string[]>()
             ?? ["resident", "mechanism", "discovery", "quiet", "hazard"]
@@ -379,7 +382,7 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
             object to an established event, a person, or a place. It must answer something the object's description alone cannot.
             Keep the interpretation out of the search description and the object's description until the explorer consults the
             resident. No new locations, rules, inventory, rewards, or automatic actions. Use null if there's no meaningful link.
-            """;
+            """ + (residents[0].RoundTripSteps is null ? "" : "\nUse the resident whose expertise fits the clue. When several fit, prefer fewer prior clues and a shorter round trip.");
     }
 
     private static string ConstrainEncounterFocus(JsonNode schema, UnchartedEncounterFocus? focus)

@@ -468,11 +468,12 @@ public class UnchartedFixture : FirstContactFixture
     public UnchartedFixture() : this(agendas: false) { }
 
     protected UnchartedFixture(bool agendas, bool groundedDialogue = false, IReadOnlyList<string>? encounterPalette = null,
-        bool localExploration = false, bool consequentialPassages = false, bool clueFollowUps = false) => Explorer = new ScriptedUnchartedModel
+        bool localExploration = false, bool consequentialPassages = false, bool clueFollowUps = false,
+        bool routeAwareClues = false) => Explorer = new ScriptedUnchartedModel
     {
         AgendasEnabled = agendas, GroundedDialogueEnabled = groundedDialogue, EncounterPalette = encounterPalette ?? [],
         LocalExplorationEnabled = localExploration, ConsequentialPassagesEnabled = consequentialPassages,
-        ClueFollowUpsEnabled = clueFollowUps
+        ClueFollowUpsEnabled = clueFollowUps, RouteAwareCluesEnabled = routeAwareClues
     };
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -522,12 +523,14 @@ internal sealed class ScriptedUnchartedModel : IUnchartedModel, IFirstContactMod
     internal UnchartedInput? LastInput { get; private set; }
     internal Func<UnchartedDialogueInput, CancellationToken, Task<UnchartedDialogueChoice>>? DialogueSelector { get; set; }
     internal Func<UnchartedInput, UnchartedProposal>? ProposalSelector { get; set; }
+    internal Func<UnchartedInput, CancellationToken, Task>? BeforeProposalAsync { get; set; }
     public string CompilerVersion => "scripted-uncharted/1";
     public bool AgendasEnabled { get; init; }
     public bool GroundedDialogueEnabled { get; init; }
     public bool LocalExplorationEnabled { get; init; }
     public bool ConsequentialPassagesEnabled { get; init; }
     public bool ClueFollowUpsEnabled { get; init; }
+    public bool RouteAwareCluesEnabled { get; init; }
     public IReadOnlyList<string> EncounterPalette { get; init; } = [];
 
     public Task<UnchartedDialogueChoice> SelectDialogueAsync(UnchartedDialogueInput input, CancellationToken ct)
@@ -551,6 +554,8 @@ internal sealed class ScriptedUnchartedModel : IUnchartedModel, IFirstContactMod
     {
         Interlocked.Increment(ref _requests);
         LastInput = input;
+        if (BeforeProposalAsync is { } before)
+            await before(input, ct);
         if (ProposalSelector is not null)
             return ProposalSelector(input);
         if (_race is { } gate && !gate.Task.IsCompleted)

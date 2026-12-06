@@ -219,12 +219,16 @@ public sealed partial class FirstContactStore
                 Active = r.GetBoolean(1), Hp = r.IsDBNull(2) ? null : r.GetInt32(2), MaxHp = r.IsDBNull(3) ? null : r.GetInt32(3)
             }, ct, campaign, id);
 
+    private const string WorldEdgeBlocked = """
+        e.access='control' AND CASE WHEN k.shape->>'kind'='creature' THEN b.hp IS DISTINCT FROM 0
+            ELSE NOT COALESCE(k.active,false) END
+        """;
+
     private static Task<List<WorldEdge>> UnchartedEdgesAsync(NpgsqlConnection c, NpgsqlTransaction? tx, string campaign,
         string id, string actor, CancellationToken ct)
-        => ReadAsync(c, tx, """
+        => ReadAsync(c, tx, $"""
             SELECT e.name_key,e.label,e.target,p.shape->>'name',e.access,e.control_id,
-                   e.access='control' AND CASE WHEN k.shape->>'kind'='creature' THEN b.hp IS DISTINCT FROM 0
-                       ELSE NOT COALESCE(k.active,false) END,
+                   ({WorldEdgeBlocked}),
                    EXISTS (SELECT 1 FROM uc_discovery d WHERE (d.campaign,d.actor,d.place)=(e.campaign,$3,e.target)),
                    CASE WHEN p.shape->>'requiresDiscovery'='true' AND p.parent=e.origin THEN k.shape->>'name' END,
                    CASE WHEN p.shape->>'requiresDiscovery'='true' AND p.parent=e.origin THEN k.shape->>'kind' END
