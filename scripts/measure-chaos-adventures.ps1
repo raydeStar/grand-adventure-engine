@@ -9,7 +9,7 @@ foreach ($report in $Reports) {
     $path = (Resolve-Path -LiteralPath $report).Path
     [xml] $xml = Get-Content -LiteralPath $path -Raw
     $tests = @($xml.TestRun.Results.UnitTestResult |
-        Where-Object { $_.testName -match 'RunsTwo(DiverseLong|CombatAware)Adventures$' })
+        Where-Object { $_.testName -match 'RunsTwo(DiverseLong|CombatAware|Consequential)Adventures$' })
     if ($tests.Count -ne 1 -or $tests[0].outcome -ne 'Passed') {
         throw "Expected one completed adventure result in $path"
     }
@@ -58,6 +58,8 @@ foreach ($report in $Reports) {
             FixtureChanges = $fixtureChanges
             DialogueAttempts = @($turns -match ' \| (Ask |Negotiate )').Count
             SuccessfulDialogueChecks = $summary.successful_dialogue_checks
+            SideEntries = $summary.side_entries
+            SideReturns = $summary.side_returns
             RecoveryAttempts = $recovery.Count
             UnfinishedFights = $summary.unfinished_fights
             ModelCallsWithLog = $calls.Count

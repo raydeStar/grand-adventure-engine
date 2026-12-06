@@ -24,4 +24,6 @@
 
 **Long local exploration evidence** — All 25 candidate sensory turns became observations, and validation rejections fell from five to two. Fixture changes fell from five to three. Office repetition avoidance stayed at 2/5, and maritime repetition avoidance fell from 3/5 to 2/5 in this pair. Quiet or unchanged surroundings took the place of many repeated auditors and repair clues. Keep the experiment opt-in. [Long matched results](../CHAOS-THEORY.md#long-adventures-with-local-exploration)
 
-**Next action** — Test whether a world with persistent objectives and usable clues sustains distinct decisions across visits. Keep the existing matched transcripts as the reference, and score whether an early action changes the later options that the explorer can actually take.
+**Side passage evidence** — The first candidate produced two of four playable outcomes versus zero in control. A clearer contract produced three, with a fixture and negotiated permissions both opening stable destinations. The scripted long rehearsal exercised all 128 commands and returned from both pursued side routes in each setting. Both Chromium scenarios passed with the feature enabled and with the default settings. [Side passage development](../CHAOS-THEORY.md#consequences-that-open-a-later-route)
+
+**Next action** — Compare the 64-command continuation panel with the same controlled entrances in both settings. Score how many distinct side choices survived a revisit and whether the wider adventure gained narrative variety.

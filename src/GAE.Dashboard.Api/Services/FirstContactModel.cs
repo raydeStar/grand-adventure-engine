@@ -224,6 +224,9 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
     public bool LocalExplorationEnabled => config.GetValue<bool>("FirstContact:Uncharted:LocalExploration");
 
     /// <inheritdoc />
+    public bool ConsequentialPassagesEnabled => config.GetValue<bool>("FirstContact:Uncharted:ConsequentialPassages");
+
+    /// <inheritdoc />
     public IReadOnlyList<string> EncounterPalette => config.GetValue<bool>("FirstContact:Uncharted:EncounterDirector")
         ? config.GetSection("FirstContact:Uncharted:EncounterPalette").Get<string[]>()
             ?? ["resident", "mechanism", "discovery", "quiet", "hazard"]
@@ -290,6 +293,8 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
             ? "\nAnswer the supplied topic through the present NPC as an encounter with an empty entities array. Use only their knowledge and the observed scene. Acknowledge when they do not have the answer."
             : "";
         var focus = ConstrainEncounterFocus(schema, input.EncounterFocus);
+        var sidePassage = ConsequentialPassagesEnabled && input.AllowedOutcomes.Any(outcome => outcome is "location" or "sublocation" or "region")
+            ? AllowSidePassage(schema) : "";
         var exploration = ExplorationPrompt;
         if (local)
         {
@@ -302,7 +307,7 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
             input = input with { Personality = input.Personality with { Examples = "" }, Landmarks = [], EstablishedPlaceNames = [] };
         }
         var prompt = exploration + (memory ? NarrativeMemoryPrompt + localSearch : "") + (agendas ? AgendaPrompt : "")
-            + dialoguePrompt + focus;
+            + dialoguePrompt + focus + sidePassage;
         var data = memory ? input : input with { NarrativeMemory = null };
         var proposal = await CompleteAsync<UnchartedProposal>("explore", prompt, JsonSerializer.SerializeToElement(schema), data,
             (memory ? 1170 : 950) + (agendas ? 100 : 0), ct,
@@ -325,6 +330,29 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
             logger.LogWarning("Optional agenda planning ended with status {Status}; the scene proposal is still available.", error.Status);
             return proposal with { Agenda = null };
         }
+    }
+
+    private static string AllowSidePassage(JsonNode schema)
+    {
+        schema["properties"]!["sidePassage"] = JsonNode.Parse("""
+            {"type":["object","null"],"additionalProperties":false,
+              "required":["name","gatekeeper","destination","description"],"properties":{
+                "name":{"type":"string","minLength":1,"maxLength":80},
+                "gatekeeper":{"type":"string","minLength":1,"maxLength":80},
+                "destination":{"type":"string","minLength":1,"maxLength":90},
+                "description":{"type":"string","minLength":1,"maxLength":600}}}
+            """);
+        schema["required"]!.AsArray().Add("sidePassage");
+        return """
+
+            If a travel request seeks access to a gated place, place the explorer on the near side of the barrier when that
+            fits the route, and make the barrier an optional sidePassage. Keep the approach and return separate. If you mention a
+            blocked side entrance controlled by a named entity in the new room, it needs a sidePassage entry to be playable.
+            Name the side entrance and a distinct new destination, and describe the destination as it appears after entering.
+            Copy the exact name of a gatekeeper from your entities. A feature opens the passage when operated, a resident can
+            grant passage, and a creature blocks the way until defeated. Make the relationship physically plausible. Leave opening
+            and exploring it to the player. Use null when there is no relevant side entrance or no new location.
+            """;
     }
 
     private static string ConstrainEncounterFocus(JsonNode schema, UnchartedEncounterFocus? focus)

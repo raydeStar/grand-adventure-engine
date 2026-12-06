@@ -340,7 +340,10 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
     [UnchartedLiveFact]
     public Task RunsTwoCombatAwareAdventures() => RunLongAdventuresAsync(combatAware: true);
 
-    private async Task RunLongAdventuresAsync(bool combatAware)
+    [UnchartedLiveFact]
+    public Task RunsTwoConsequentialAdventures() => RunLongAdventuresAsync(combatAware: true, pursuePassages: true);
+
+    private async Task RunLongAdventuresAsync(bool combatAware, bool pursuePassages = false)
     {
         using var gm = host.CreateAdminClient();
         using var player = host.CreateUserClient();
@@ -368,12 +371,24 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
             var missedReturns = 0;
             var rolls = 0;
             var resolvedAgendas = 0;
+            var attemptedGates = new HashSet<string>(StringComparer.Ordinal);
+            var sideEntries = 0;
+            var sideReturns = 0;
             var journalStart = (await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(player, $"{campaign}/uncharted/journal")).Length;
             foreach (var leg in legs)
             {
                 var start = await Look();
                 await Send("approach", "Follow " + leg.Route + ".");
                 var arrived = await Look();
+                if (pursuePassages && arrived.Place.Id != start.Place.Id &&
+                    arrived.Passages.FirstOrDefault(passage => passage.DestinationId == start.Place.Id && !passage.Blocked) is { } entryReturn &&
+                    arrived.Passages.FirstOrDefault(passage => passage is { Blocked: true, GateKind: not null } &&
+                        !attemptedGates.Contains(passage.GateKind)) is { } lead)
+                {
+                    attemptedGates.Add(lead.GateKind!);
+                    await PursuePassageAsync(leg, arrived, entryReturn, lead);
+                    continue;
+                }
                 var passageControl = Release(arrived);
                 if (passageControl is not null)
                 {
@@ -422,13 +437,56 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
             }
 
             var journal = await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(player, $"{campaign}/uncharted/journal");
-            output.WriteLine($"ADVENTURE {label} attempts={attempts} commits={committed} returns={exactReturns} missed_returns={missedReturns} rolls={rolls} agendas={resolvedAgendas} journal_start={journalStart} journal_end={journal.Length} wall_ms={clock.ElapsedMilliseconds} blocked={blocked} recovery_attempts={recoveryAttempts} recovery_commits={recoveryCommits} recovery_rolls={recoveryRolls} unfinished_fights={unfinishedFights} dialogue_attempts={dialogueAttempts} successful_dialogue_checks={successfulDialogueChecks}");
+            output.WriteLine($"ADVENTURE {label} attempts={attempts} commits={committed} returns={exactReturns} missed_returns={missedReturns} rolls={rolls} agendas={resolvedAgendas} journal_start={journalStart} journal_end={journal.Length} wall_ms={clock.ElapsedMilliseconds} blocked={blocked} recovery_attempts={recoveryAttempts} recovery_commits={recoveryCommits} recovery_rolls={recoveryRolls} unfinished_fights={unfinishedFights} dialogue_attempts={dialogueAttempts} successful_dialogue_checks={successfulDialogueChecks} side_entries={sideEntries} side_returns={sideReturns}");
             foreach (var sample in host.Usage.Samples.Skip(usageStart))
                 output.WriteLine($"ADVENTURE-USAGE {label} {sample}");
             Assert.Equal(64, attempts);
 
             Task<UnchartedScene> Look()
                 => FirstContactPanel.GetAsync<UnchartedScene>(player, $"{campaign}/uncharted/scene");
+
+            async Task PursuePassageAsync(AdventureLeg leg, UnchartedScene arrived, UnchartedPassage entryReturn, UnchartedPassage lead)
+            {
+                await Send("test side passage", "go " + lead.Name);
+                await Send("defer side passage", "go " + entryReturn.Name);
+                await Send("revisit lead", "Follow " + leg.Route + ".");
+
+                var action = lead.GateKind switch
+                {
+                    "npc" => $"Negotiate with {lead.Gatekeeper} about opening {lead.Name}",
+                    "creature" => "attack " + lead.Gatekeeper,
+                    _ => "activate " + lead.Gatekeeper
+                };
+                var resolution = await Send("act on lead", action);
+                if (lead.GateKind == "creature" && resolution is { Outcome: "combat" or "defeated" })
+                    await FinishFightAsync(lead.Gatekeeper!, resolution.Outcome);
+
+                var ready = await Look();
+                var passage = ready.Passages.FirstOrDefault(item => item.Name == lead.Name && !item.Blocked);
+                var entered = passage is not null && await Send("enter side passage", "go " + passage.Name) is { Outcome: "arrived" };
+                if (!entered && passage is null)
+                    await Send("check lead", ready.Place.Id == arrived.Place.Id ? "inspect " + lead.Gatekeeper : "look");
+                if (entered)
+                    sideEntries++;
+
+                var followUp = await Look();
+                var clue = First(followUp, entity => entity.Kind == "object");
+                await Send("inspect consequence", clue is null ? "look" : "inspect " + clue.Name);
+                var returnRoute = followUp.Passages.FirstOrDefault(item => !item.Blocked &&
+                    item.DestinationId == (entered ? arrived.Place.Id : entryReturn.DestinationId));
+                if (returnRoute is null)
+                    await Send("reassess", "look");
+                else
+                {
+                    await Send("return", "go " + returnRoute.Name);
+                    if ((await Look()).Place.Id == returnRoute.DestinationId)
+                    {
+                        exactReturns++;
+                        if (entered) sideReturns++;
+                    }
+                    else missedReturns++;
+                }
+            }
 
             async Task FinishFightAsync(string opponent, string outcome)
             {
@@ -663,7 +721,8 @@ public sealed class UnchartedLiveFixture : GaeWebApplicationFactory
             ["FirstContact:Uncharted:Agendas"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_AGENDAS") ?? "false",
             ["FirstContact:Uncharted:GroundedDialogue"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE") ?? "false",
             ["FirstContact:Uncharted:EncounterDirector"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR") ?? "false",
-            ["FirstContact:Uncharted:LocalExploration"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_LOCAL_EXPLORATION") ?? "false"
+            ["FirstContact:Uncharted:LocalExploration"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_LOCAL_EXPLORATION") ?? "false",
+            ["FirstContact:Uncharted:ConsequentialPassages"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CONSEQUENTIAL_PASSAGES") ?? "false"
         }));
         builder.ConfigureLogging(logging => logging.AddProvider(Usage));
         builder.ConfigureServices(services =>

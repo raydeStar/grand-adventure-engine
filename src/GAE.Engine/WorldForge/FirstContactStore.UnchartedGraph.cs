@@ -103,7 +103,8 @@ public sealed partial class FirstContactStore
     private sealed record PlaceRecord(UnchartedPlace Place, string Owner, int Version);
     private sealed record WorldPosition(string PlaceId, string? PreviousId);
     private sealed record WorldEdge(
-        string Key, string Label, string TargetId, string TargetName, string Access, string? ControlId, bool Blocked, bool Discovered);
+        string Key, string Label, string TargetId, string TargetName, string Access, string? ControlId, bool Blocked, bool Discovered,
+        string? Gatekeeper = null, string? GateKind = null);
     private sealed record WorldSnapshot(PlaceRecord Current, WorldPosition? Position, ContactLocation? Legacy,
         IReadOnlyList<WorldEdge> Edges, UnchartedScene Scene);
     private sealed record WorldCampaign(string Name, string Voice, long Epoch);
@@ -126,11 +127,14 @@ public sealed partial class FirstContactStore
             WHERE e.campaign=$1 AND p.owner='' ORDER BY e.created DESC,e.id DESC LIMIT 8
             """, r => r.GetString(0), ct, campaign);
 
-    private static Task<List<string>> EstablishedPlaceNamesAsync(NpgsqlConnection c, string campaign, string owner, CancellationToken ct)
+    private static Task<List<string>> EstablishedPlaceNamesAsync(NpgsqlConnection c, string campaign, string owner, string actor,
+        CancellationToken ct)
         => ReadAsync(c, null, """
-            SELECT shape->>'name' FROM uc_place WHERE campaign=$1 AND (owner='' OR owner=$2)
-            ORDER BY name_key LIMIT 48
-            """, r => r.GetString(0), ct, campaign, owner);
+            SELECT p.shape->>'name' FROM uc_place p WHERE p.campaign=$1 AND (p.owner='' OR p.owner=$2)
+                AND (p.shape->>'requiresDiscovery' IS DISTINCT FROM 'true' OR EXISTS
+                    (SELECT 1 FROM uc_discovery d WHERE (d.campaign,d.actor,d.place)=(p.campaign,$3,p.id)))
+            ORDER BY p.name_key LIMIT 48
+            """, r => r.GetString(0), ct, campaign, owner, actor);
 
     private static UnchartedPlace Region(string name)
         => new(RegionId, null, name, "region", "The expedition starts here. Name a trail, passage, or feature to investigate.",
@@ -190,7 +194,8 @@ public sealed partial class FirstContactStore
             """, r => r.GetString(0), ct, campaign, place.Place.Id);
         var scene = new UnchartedScene(place.Place, place.Version + (legacy?.Version ?? 0), entities,
             edges.Select(edge => new UnchartedPassage(edge.Label, edge.Access, edge.Blocked,
-                edge.Discovered ? edge.TargetId : null, edge.Discovered ? edge.TargetName : null)).ToArray(), recent);
+                edge.Discovered ? edge.TargetId : null, edge.Discovered ? edge.TargetName : null,
+                edge.Gatekeeper, edge.GateKind)).ToArray(), recent);
         return new WorldSnapshot(place, position, legacy, edges, scene);
     }
 
@@ -216,28 +221,35 @@ public sealed partial class FirstContactStore
         string id, string actor, CancellationToken ct)
         => ReadAsync(c, tx, """
             SELECT e.name_key,e.label,e.target,p.shape->>'name',e.access,e.control_id,
-                   e.access='control' AND NOT COALESCE(k.active,false),
-                   EXISTS (SELECT 1 FROM uc_discovery d WHERE (d.campaign,d.actor,d.place)=(e.campaign,$3,e.target))
+                   e.access='control' AND CASE WHEN k.shape->>'kind'='creature' THEN b.hp IS DISTINCT FROM 0
+                       ELSE NOT COALESCE(k.active,false) END,
+                   EXISTS (SELECT 1 FROM uc_discovery d WHERE (d.campaign,d.actor,d.place)=(e.campaign,$3,e.target)),
+                   CASE WHEN p.shape->>'requiresDiscovery'='true' AND p.parent=e.origin THEN k.shape->>'name' END,
+                   CASE WHEN p.shape->>'requiresDiscovery'='true' AND p.parent=e.origin THEN k.shape->>'kind' END
             FROM uc_edge e JOIN uc_place p ON (p.campaign,p.id)=(e.campaign,e.target)
             LEFT JOIN uc_entity k ON (k.campaign,k.id)=(e.campaign,e.control_id)
+            LEFT JOIN uc_encounter b ON (b.campaign,b.entity)=(k.campaign,k.id)
             WHERE e.campaign=$1 AND e.origin=$2 AND (p.owner='' OR p.owner=$3)
             ORDER BY e.name_key
             """, r => new WorldEdge(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4),
-            r.IsDBNull(5) ? null : r.GetString(5), r.GetBoolean(6), r.GetBoolean(7)),
+            r.IsDBNull(5) ? null : r.GetString(5), r.GetBoolean(6), r.GetBoolean(7),
+            r.IsDBNull(8) ? null : r.GetString(8), r.IsDBNull(9) ? null : r.GetString(9)),
             ct, campaign, id, actor);
 
     private static Task<List<UnchartedLandmark>> LoopLandmarksAsync(NpgsqlConnection c, NpgsqlTransaction? tx,
-        string campaign, string place, CancellationToken ct)
+        string campaign, string place, string actor, CancellationToken ct)
         => ReadAsync(c, tx, """
             SELECT DISTINCT p.id,p.shape->>'name' AS name,p.shape->>'kind',p.parent
             FROM uc_edge a JOIN uc_edge b ON (b.campaign,b.origin)=(a.campaign,a.target)
             JOIN uc_place mid ON (mid.campaign,mid.id)=(a.campaign,a.target) AND mid.owner=''
             JOIN uc_place p ON (p.campaign,p.id)=(b.campaign,b.target) AND p.owner=''
             WHERE a.campaign=$1 AND a.origin=$2 AND b.target<>$2 AND
+              (p.shape->>'requiresDiscovery' IS DISTINCT FROM 'true' OR EXISTS
+                (SELECT 1 FROM uc_discovery d WHERE (d.campaign,d.actor,d.place)=(p.campaign,$3,p.id))) AND
               NOT EXISTS (SELECT 1 FROM uc_edge direct WHERE (direct.campaign,direct.origin,direct.target)=(a.campaign,a.origin,b.target))
             ORDER BY name,p.id LIMIT 12
             """, r => new UnchartedLandmark(r.GetString(0), r.GetString(1), r.GetString(2),
-            r.IsDBNull(3) ? null : r.GetString(3)), ct, campaign, place);
+            r.IsDBNull(3) ? null : r.GetString(3)), ct, campaign, place, actor);
 
     private static async Task<string> ContainingRegionAsync(NpgsqlConnection c, NpgsqlTransaction tx,
         string campaign, string origin, CancellationToken ct)

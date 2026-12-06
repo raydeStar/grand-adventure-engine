@@ -85,7 +85,7 @@ public sealed partial class FirstContactStore
             ? await ReadProbeAsync(c, null, campaign, scene.Current.Place.Id, intent.Probe, ct)
             : null;
         var speaker = intent.Dialogue is not null && MatchEntity(scene, intent) is { Kind: "npc" } npc ? npc : null;
-        var dialogue = speaker is not null;
+        var dialogue = speaker is not null && RequestedSidePassage(scene, intent, speaker) is null;
         var mayExpand = intent.Expands && intent.Key.Length != 0 && intent.Key != "back" && edge is null && wasProbed is null &&
             MatchEntity(scene, intent) is null;
         if ((mayExpand || dialogue) && await ActiveEncounterAsync(c, null, campaign, actor, ct) is null)
@@ -96,7 +96,7 @@ public sealed partial class FirstContactStore
             var context = SelectWorldContext(canon, scene, intent);
             var profile = await PersonalityAsync(c, campaign, ct);
             var modelScene = uncharted.AgendasEnabled ? await AttachAgendasAsync(c, campaign, scene.Scene, ct) : scene.Scene;
-            if (speaker is not null && uncharted.GroundedDialogueEnabled)
+            if (dialogue && speaker is not null && uncharted.GroundedDialogueEnabled)
             {
                 var fulfilledFixture = uncharted.AgendasEnabled
                     ? await ReadFulfilledFixtureAsync(c, campaign, speaker.Id, actor, ct) : null;
@@ -106,7 +106,7 @@ public sealed partial class FirstContactStore
             else
             {
                 var landmarks = scene.Current.Owner.Length == 0
-                    ? await LoopLandmarksAsync(c, null, campaign, scene.Current.Place.Id, ct)
+                    ? await LoopLandmarksAsync(c, null, campaign, scene.Current.Place.Id, actor, ct)
                     : [];
                 var facts = (await GmFactsAsync(c, null, campaign, ct)).Where(fact => !canon.Any(entry =>
                     WorldKey(entry.Subject) == WorldKey(fact.Subject) && WorldKey(entry.Predicate) == WorldKey(fact.Predicate) &&
@@ -116,11 +116,13 @@ public sealed partial class FirstContactStore
                     modelScene, landmarks, context.Select(entry => new ContactChoice(entry.Id,
                         $"{entry.Subject} {entry.Predicate} {entry.Value}")).ToArray(), facts,
                     await UnchartedTimelineAsync(c, campaign, ct), intent.AllowedOutcomes,
-                    await EstablishedPlaceNamesAsync(c, campaign, scene.Current.Owner, ct),
+                    await EstablishedPlaceNamesAsync(c, campaign, scene.Current.Owner, actor, ct),
                     await ReadNarrativeMemoryAsync(c, campaign, actor, scene, dialogue, ct), dialogue ? intent.Dialogue : null, focus);
                 await db.Database.CloseConnectionAsync();
                 var draft = await uncharted.ProposeAsync(input, ct);
                 ValidateWorldProposal(draft, intent, canon, scene.Current.Place.Name);
+                if (draft.SidePassage is not null && !uncharted.ConsequentialPassagesEnabled)
+                    throw new FirstContactException(502, "The proposal adds an unavailable side passage.");
                 var localAction = localExploration && intent.Kind is WorldIntentKind.Observe or WorldIntentKind.Inquire or WorldIntentKind.Search;
                 if (localAction &&
                     (draft.Access != "open" || draft.Entities.Count > (observation ? 0 : 1)))
@@ -128,7 +130,8 @@ public sealed partial class FirstContactStore
                 if (dialogue && draft.Entities.Count != 0)
                     throw new FirstContactException(502, "A conversation cannot introduce additional entities.");
                 await db.Database.OpenConnectionAsync(ct);
-                var proposedNames = draft.Entities.Select(entity => entity.Name).Append(draft.Name)
+                var proposedNames = draft.Entities.Select(entity => entity.Name).Append(draft.Name).Append(draft.SidePassage?.Destination)
+                    .OfType<string>()
                     .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                 if (proposedNames.Length > 0)
                 {
@@ -325,6 +328,11 @@ public sealed partial class FirstContactStore
         var names = proposal.Entities.Select(entity => (entity.Name, entity.Kind)).ToList();
         if (proposal.Outcome is "region" or "location" or "sublocation")
             names.Add((proposal.Name, proposal.Outcome == "region" ? "region" : "location"));
+        if (proposal.SidePassage is { } passage)
+        {
+            ValidateSidePassage(proposal, passage);
+            names.Add((passage.Destination, "location"));
+        }
         if (names.Any(item => canon.Any(entry => entry.Kind == "entity" && WorldKey(entry.Predicate) == "type" &&
                 WorldKey(entry.Subject) == WorldKey(item.Name) && WorldKey(entry.Value) != item.Kind)))
             throw new FirstContactException(502, "The proposal contradicts the established kind of a named entity.");
@@ -345,11 +353,13 @@ public sealed partial class FirstContactStore
         if (draft.Outcome is "region" or "location" or "sublocation" or "connection")
         {
             var access = intent.Kind == WorldIntentKind.Climb ? "climb" : draft.Access;
+            var passage = intent.Target;
+            var returnLabel = $"Return to {origin.Name} via {passage}";
             UnchartedPlace place;
             if (draft.Outcome == "connection")
             {
                 var allowed = current.Current.Owner.Length == 0
-                    ? await LoopLandmarksAsync(c, tx, campaign, origin.Id, ct)
+                    ? await LoopLandmarksAsync(c, tx, campaign, origin.Id, actor, ct)
                     : [];
                 if (!allowed.Any(item => item.Id == draft.ExistingPlaceId))
                     throw new FirstContactException(502, "That connection would break the known geography.");
@@ -367,9 +377,10 @@ public sealed partial class FirstContactStore
                 await InsertPlaceAsync(c, tx, campaign, place, current.Current.Owner, ct);
                 await AddWorldEntitiesAsync(c, tx, campaign, place.Id, draft.Entities, ct);
                 await InsertAgendaAsync(c, tx, campaign, place.Id, draft.Entities, draft.Agenda, ct);
+                if (draft.SidePassage is { } sidePassage)
+                    await AddSidePassageAsync(c, tx, campaign, actor, current, place, returnLabel, sidePassage, ct);
             }
 
-            var passage = intent.Target;
             string? control = null;
             if (access == "control")
             {
@@ -382,7 +393,7 @@ public sealed partial class FirstContactStore
                 control = WorldId(origin.Id, WorldKey(controlName));
             }
             await AddWorldEdgeAsync(c, tx, campaign, origin.Id, place.Id, passage, access, control, ct);
-            await AddWorldEdgeAsync(c, tx, campaign, place.Id, origin.Id, $"Return to {origin.Name} via {passage}", "open", null, ct);
+            await AddWorldEdgeAsync(c, tx, campaign, place.Id, origin.Id, returnLabel, "open", null, ct);
             await BumpPlaceAsync(c, tx, campaign, origin.Id, ct);
             if (draft.Outcome == "connection")
                 await BumpPlaceAsync(c, tx, campaign, place.Id, ct);
@@ -456,7 +467,16 @@ public sealed partial class FirstContactStore
         WorldSnapshot current, WorldEdge edge, RpgCharacter member, CancellationToken ct)
     {
         if (edge.Blocked)
-            return new TurnEffect("blocked", $"The passage is shut. Look for its release near {edge.Label}.", "A shut passage held.");
+        {
+            var reason = edge.GateKind switch
+            {
+                "npc" => $"{edge.Gatekeeper} keeps {edge.Label} closed. Negotiate with {edge.Gatekeeper} about opening {edge.Label}.",
+                "creature" => $"{edge.Gatekeeper} blocks {edge.Label}. You can withdraw by the way you came.",
+                "feature" => $"{edge.Label} is shut. Activate {edge.Gatekeeper} to open it.",
+                _ => $"The passage is shut. Look for its release near {edge.Label}."
+            };
+            return new TurnEffect("blocked", reason, "A shut passage held.");
+        }
         var (check, rolls) = edge.Access == "climb" ? RollWorldCheck("climb", member) : (null, null);
         if (check is { Success: false })
             return new TurnEffect("blocked", "You lose your purchase and stay where you are.", "A climb attempt fell short.", check, rolls);
@@ -468,6 +488,9 @@ public sealed partial class FirstContactStore
     private async Task<TurnEffect> InteractWorldEntityAsync(NpgsqlConnection c, NpgsqlTransaction tx, string campaign,
         WorldSnapshot current, WorldIntent intent, UnchartedEntity entity, RpgCharacter member, CancellationToken ct)
     {
+        if (RequestedSidePassage(current, intent, entity) is { } passage)
+            return await NegotiateSidePassageAsync(c, tx, campaign, current, passage, entity, member, ct);
+
         if (intent.Kind is WorldIntentKind.Activate or WorldIntentKind.Deactivate && entity.Kind == "feature")
         {
             var active = intent.Kind == WorldIntentKind.Activate;

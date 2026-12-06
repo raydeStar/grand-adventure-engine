@@ -65,8 +65,15 @@
     $('company').textContent = 'Fellow explorers · ' + [...company].map(([name, count]) => count === 1 ? name : `${name} ×${count}`).join(', ');
     $('checkpoint').hidden = !scene.rendezvous;
     $('checkpoint').textContent = scene.rendezvous ? 'GM rendezvous · ' + scene.rendezvous.name : '';
-    $('routes').replaceChildren(...scene.passages.map(passage => button(
-      passage.name + (passage.blocked ? ' (shut)' : ''), 'go ' + passage.name)));
+    $('routes').replaceChildren(...scene.passages.flatMap(passage => {
+      const routeButton = button(passage.name + (passage.blocked ? ' (shut)' : ''), 'go ' + passage.name);
+      if (passage.blocked && passage.gateKind === 'feature')
+        return [routeButton, button(`Activate ${passage.gatekeeper}`, 'activate ' + passage.gatekeeper)];
+      if (passage.blocked && passage.gateKind === 'npc')
+        return [routeButton, button(`Ask ${passage.gatekeeper} to open ${passage.name}`,
+          `negotiate with ${passage.gatekeeper} about opening ${passage.name}`)];
+      return [routeButton];
+    }));
     $('entities').replaceChildren(...scene.entities.map(entity => {
       const line = label('li', entity.name + ' — ' + entity.description);
       if (entity.kind === 'feature')

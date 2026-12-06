@@ -14,14 +14,17 @@ public sealed record UnchartedGmFact(string Id, string Subject, string Predicate
 public sealed record UnchartedPlace(
     string Id, string? ParentId, string Name, string Kind, string Description, string Provenance,
     IReadOnlyList<ContactCitation> CanonContext,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EncounterFocus = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EncounterFocus = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RequiresDiscovery = false);
 
 /// <summary>A stable inhabitant, object, or feature with a shared observable state.</summary>
 public sealed record UnchartedEntity(string Id, string Kind, string Name, string Description, bool Active,
     int? Hp = null, int? MaxHp = null);
 
 /// <summary>A discoverable route. Unknown destinations remain hidden until explored by this player.</summary>
-public sealed record UnchartedPassage(string Name, string Access, bool Blocked, string? DestinationId, string? Destination);
+public sealed record UnchartedPassage(string Name, string Access, bool Blocked, string? DestinationId, string? Destination,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Gatekeeper = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GateKind = null);
 
 /// <summary>An authenticated player's current view of the persistent graph.</summary>
 public sealed record UnchartedScene(
@@ -113,11 +116,15 @@ public sealed record UnchartedNarrativeNote(string Concept, string Joke, string 
 /// <summary>An untrusted object or inhabitant proposal. The host supplies IDs and state.</summary>
 public sealed record UnchartedEntityDraft(string Kind, string Name, string Description);
 
+/// <summary>Describes a new side passage whose access is controlled by a local entity.</summary>
+public sealed record UnchartedSidePassageDraft(string Name, string Gatekeeper, string Destination, string Description);
+
 /// <summary>An untrusted proposal for one bounded expansion or a local consequence.</summary>
 public sealed record UnchartedProposal(
     string Outcome, string Name, string Description, string Access, string ExistingPlaceId,
     IReadOnlyList<UnchartedEntityDraft> Entities, UnchartedNarrativeNote? Note = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedAgendaDraft? Agenda = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedAgendaDraft? Agenda = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedSidePassageDraft? SidePassage = null);
 
 /// <summary>Requests a new private preview or a revision without modifying campaign state.</summary>
 public sealed record UnchartedOriginRequest(Guid RequestId, int ExpectedRevision, string Mode, string Description);
@@ -154,6 +161,9 @@ public interface IUnchartedModel
 
     /// <summary>Uses scene-local proposals for sensory actions and explicit investigations.</summary>
     bool LocalExplorationEnabled => false;
+
+    /// <summary>Allows new places to include an optional, mechanically controlled side passage.</summary>
+    bool ConsequentialPassagesEnabled => false;
 
     /// <summary>Lists the enabled encounter focuses in their preferred order. An empty palette leaves exploration unchanged.</summary>
     IReadOnlyList<string> EncounterPalette => [];

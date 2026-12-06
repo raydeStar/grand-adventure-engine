@@ -7,6 +7,7 @@ const players = ['expedition-one', 'expedition-two'];
 const secret = process.env.GAE_FIRST_CONTACT_BROWSER_PLAYER_PASSWORD;
 const baseURL = process.env.PLAYWRIGHT_BASE_URL;
 const scripted = process.env.GAE_UNCHARTED_BROWSER_SCRIPTED === 'true';
+const sidePassages = scripted && process.env.FirstContact__Uncharted__ConsequentialPassages?.toLowerCase() === 'true';
 
 test.describe('Uncharted Territory', () => {
   test.skip(process.env.GAE_UNCHARTED_BROWSER !== 'true', 'Use the disposable Uncharted demo launcher.');
@@ -133,10 +134,21 @@ test.describe('Uncharted Territory', () => {
         await send(first, 'Search for a ventilation switch.');
         feature = first.locator('#entities li').filter({ has: first.getByRole('button', { name: 'Activate', exact: true }) }).first();
       }
-      await feature.getByRole('button', { name: 'Activate', exact: true }).click();
+      if (sidePassages) {
+        await expect(first.getByRole('button', { name: 'Air Intake Crawlway (shut)', exact: true })).toBeVisible();
+        await first.locator('#routes').getByRole('button', { name: 'Activate Airflow Lever', exact: true }).click();
+      } else {
+        await feature.getByRole('button', { name: 'Activate', exact: true }).click();
+      }
       await expect(first.getByRole('button', { name: 'Deactivate', exact: true })).toBeVisible();
       await second.getByRole('button', { name: 'Look', exact: true }).click();
       await expect(second.getByRole('button', { name: 'Deactivate', exact: true })).toBeVisible();
+      if (sidePassages) {
+        await expect(second.getByRole('button', { name: 'Air Intake Crawlway', exact: true })).toBeVisible();
+        expect((await send(second, 'go Air Intake Crawlway')).outcome).toBe('arrived');
+        await expect(second.locator('#place')).toHaveText('Air Intake Landing');
+        expect((await send(second, 'back')).outcome).toBe('arrived');
+      }
     } finally {
       await Promise.all(contexts.map(context => context.close()));
     }
@@ -146,5 +158,6 @@ test.describe('Uncharted Territory', () => {
     await signIn(page, players[1], secret);
     await expect(page.getByRole('button', { name: 'Deactivate', exact: true })).toBeVisible();
     if (scripted) await expect(page.locator('#place')).toHaveText('Bureau of Unauthorized Air');
+    if (sidePassages) await expect(page.getByRole('button', { name: 'Air Intake Crawlway', exact: true })).toBeVisible();
   });
 });

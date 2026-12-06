@@ -34,16 +34,21 @@ const responses = {
     proficiencies: [],
     entities: [{ kind: 'npc', name: 'Temporary Stamp', description: 'Even their hat has an expiration date.' }]
   }),
-  explore: ({ action, target }) => {
+  explore: ({ action }, schema) => {
     if (action === 'search')
       return { outcome: 'encounter', name: '', description: 'You find a vent regulator under the tea trolley.',
         access: 'open', existingPlaceId: '', entities: [{ kind: 'feature', name: 'Airflow Lever', description: 'A brass control.' }] };
-    return {
+    const room = {
       outcome: 'location', name: 'Bureau of Unauthorized Air', access: 'control', existingPlaceId: '',
       description: 'A tea trolley waits on the wrong side of the air ducts. It is accruing interest.',
       entities: [{ kind: 'creature', name: 'Unfiled Complaint', description: 'An accordion of overdue paperwork.' },
         { kind: 'feature', name: 'Airflow Lever', description: 'The brass handle smells of office tea.' }]
     };
+    if (schema.properties.sidePassage) room.sidePassage = {
+      name: 'Air Intake Crawlway', gatekeeper: 'Airflow Lever', destination: 'Air Intake Landing',
+      description: 'A clean current of air crosses a maintenance landing beneath the intake.'
+    };
+    return room;
   }
 };
 
@@ -64,7 +69,7 @@ createServer(async (request, response) => {
     const operation = completion.response_format?.json_schema?.name;
     const handled = Object.hasOwn(responses, operation) && responses[operation];
     if (!handled) throw new Error('Unexpected fixture operation.');
-    const data = handled(JSON.parse(completion.messages.at(-1).content));
+    const data = handled(JSON.parse(completion.messages.at(-1).content), completion.response_format.json_schema.schema);
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
       choices: [{ message: { content: JSON.stringify(data) } }]
     }));
