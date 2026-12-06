@@ -573,6 +573,29 @@ The deployment flag is `FirstContact__Uncharted__OmitProposalExamples`. It is of
 
 The full Release suite passed 907 tests with 23 gated or unavailable-backend skips.
 
+#### Frozen personality pilot replication
+
+One additional pair used an isolated export of `3620cff`, the personality experiment directly based on `87d7ae3`. The request equality test passed before the live run. Only the original Department of Downward Mobility and Soundings of Arum fixtures went to Codex OAuth `gpt-5.6-luna` at `xhigh`. Six probes per arm used the same commands, scripted starting rooms and alternating arm order. The assistant scored replies and added entities under anonymous arm labels before opening the key.
+
+| Fresh pair | Examples included | Examples withheld |
+| --- | ---: | ---: |
+| Direct example copies in four fresh scenes | 1/4 | 0/4 |
+| Second fresh scene repeated the first scene's pressure or explanation, one comparison per setting | 2/2 | 2/2 |
+| Established events developed faithfully | 2/2 | 2/2 |
+| Rejected turns | 0/6 | 0/6 |
+| Exact departures and re-entries with persisted entities | 6/6 | 6/6 |
+| Live calls | 6 | 6 |
+| Input / output tokens | 84,564 / 3,238 | 84,495 / 3,441 |
+| Total model time | 81.4 s | 84.0 s |
+
+The control's shutter supplied a repair record bearing a surveyor's mark. The ramp auditor had a trapped trolley but never billed the trolley for floor space. The cairn had a marked rope splice, with no indication that the line had broken. Counting that ambiguous splice as a repair would raise the control to 2/4. Both arms extended the established trolley invoice and the capstan crew's three cuts.
+
+In both offices, a second clerk again asked the listener to complete paperwork and allowed refusal. At sea, both pairs of fresh rooms explained a knock through the tide moving old survey gear. The candidate's shutter added an 1894 high-water warning, a detail the player could remember even as the explanation repeated.
+
+**Decision.** Keep omission opt-in and stop at the short pilot. The original two pairs prevented three direct copies but retained only three of the four required callbacks. The extra pair is descriptive. It preserved both callbacks while reproducing both broader beats. The target remains 4/5 for repetition avoidance in each long adventure without a mechanical regression. This pilot supplies no long-adventure score.
+
+The local evidence is in `TestResults/pe-20261206-075612/`. It includes the pre-run plan, `request-contract.trx`, `personality-paired.trx`, the anonymous transcripts, and the review and arm key. The live report SHA-256 is `59757b674ad274e417ae91f2814ac5760c9f21d097793fef55fa2d5679ecffa1`.
+
 ### Leads tied to a room's discovery
 
 Use `3620cff` as the reference. An initial discovery can already establish a resident, a mechanism, an object, or a hazard. Later sensory actions often introduce an unrelated audit or repair. Preserve the initial entity's identity and offer its current, playable action when a subsequent local question or search finds it relevant. A supported choice comes from the engine and the actor's current scene. It can point to a real control, negotiation, inspection, or visible open passage. The model can decline the lead. The player decides whether to act.
