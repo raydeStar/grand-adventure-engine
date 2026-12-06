@@ -18,6 +18,11 @@ public sealed partial class FirstContactStore
         "while", "with", "without"
     };
 
+    private static readonly HashSet<string> ExplicitRouteConditions = new(StringComparer.Ordinal)
+    {
+        "barred", "blocked", "closed", "locked", "sealed", "shut"
+    };
+
     private async Task<UnchartedEncounterFocus?> ChooseEncounterFocusAsync(NpgsqlConnection c, string campaign,
         string actor, string owner, WorldIntent intent, CancellationToken ct)
     {
@@ -47,9 +52,11 @@ public sealed partial class FirstContactStore
                 AND p.shape->>'encounterFocus' IS NOT NULL
             ORDER BY d.discovered DESC,d.place LIMIT 12
             """, reader => reader.GetString(0), ct, campaign, actor, owner);
-        return options.OrderBy(option => recent.Count(focus => focus == option.Kind))
+        var selected = options.OrderBy(option => recent.Count(focus => focus == option.Kind))
             .ThenByDescending(option => recent.IndexOf(option.Kind))
             .First();
+        return uncharted.EncounterConsequencesEnabled && !terms.Any(ExplicitRouteConditions.Contains)
+            ? selected with { PreferResolution = true } : selected;
     }
 
     private static string? DeliveredEncounterFocus(UnchartedEncounterFocus? focus, UnchartedProposal draft, string access)

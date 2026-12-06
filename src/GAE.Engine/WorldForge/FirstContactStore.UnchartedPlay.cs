@@ -117,8 +117,11 @@ public sealed partial class FirstContactStore
                     WorldKey(entry.Subject) == WorldKey(fact.Subject) && WorldKey(entry.Predicate) == WorldKey(fact.Predicate) &&
                     WorldKey(entry.Value) != WorldKey(fact.Value))).ToArray();
                 var focus = await ChooseEncounterFocusAsync(c, campaign, actor, scene.Current.Owner, intent, ct);
-                var knownResidents = uncharted.ClueFollowUpsEnabled && intent.Kind == WorldIntentKind.Search
-                    ? await KnownClueResidentsAsync(c, campaign, actor, scene.Current, ct) : null;
+                var arrivalClue = uncharted.ClueFollowUpsEnabled && focus?.OffersArrivalClue == true;
+                var knownResidents = arrivalClue
+                    ? await ReachableClueResidentsAsync(c, campaign, actor, scene.Current, ct, forArrival: true)
+                    : uncharted.ClueFollowUpsEnabled && intent.Kind == WorldIntentKind.Search
+                        ? await KnownClueResidentsAsync(c, campaign, actor, scene.Current, ct) : null;
                 var input = new UnchartedInput(intent.Kind.ToString().ToLowerInvariant(), intent.Target, state.Voice, profile,
                     modelScene, landmarks, context.Select(entry => new ContactChoice(entry.Id,
                         $"{entry.Subject} {entry.Predicate} {entry.Value}")).ToArray(), facts,
@@ -129,9 +132,18 @@ public sealed partial class FirstContactStore
                 await db.Database.CloseConnectionAsync();
                 var draft = await uncharted.ProposeAsync(input, ct);
                 ValidateWorldProposal(draft, intent, canon, scene.Current.Place.Name);
-                var clueResident = draft.Clue is { } clue ? ValidateClue(draft, clue, knownResidents) : null;
-                if (draft.SidePassage is not null && !uncharted.ConsequentialPassagesEnabled)
-                    throw new FirstContactException(502, "The proposal adds an unavailable side passage.");
+                var clueResident = draft.Clue is { } clue ? ValidateClue(draft, clue, knownResidents, arrivalClue) : null;
+                var offersGate = focus is { PreferResolution: true } ? focus.OffersControlledPassage : uncharted.ConsequentialPassagesEnabled;
+                if (draft.SidePassage is { } sidePassage)
+                {
+                    if (!offersGate)
+                        throw new FirstContactException(502, "The proposal adds an unavailable side passage.");
+                    if (focus is { OffersControlledPassage: true } && !draft.Entities.Any(entity =>
+                        entity.Kind == focus.EntityKind && WorldKey(entity.Name) == WorldKey(sidePassage.Gatekeeper)))
+                        throw new FirstContactException(502, "The side passage controller does not fit the encounter focus.");
+                }
+                if (focus is { PreferResolution: true } && draft.Access != "open")
+                    throw new FirstContactException(502, "The approach must remain separate from the optional encounter.");
                 var localAction = observation || (localExploration || roomLead is not null) &&
                     intent.Kind is WorldIntentKind.Inquire or WorldIntentKind.Search;
                 if (localAction &&
@@ -421,7 +433,11 @@ public sealed partial class FirstContactStore
             if (draft.Outcome == "connection")
                 await BumpPlaceAsync(c, tx, campaign, place.Id, ct);
             var edge = new WorldEdge(WorldKey(passage), passage, place.Id, place.Name, access, control, control is not null, false);
-            return await TraverseWorldEdgeAsync(c, tx, campaign, actor, current, edge, member, ct);
+            var moved = await TraverseWorldEdgeAsync(c, tx, campaign, actor, current, edge, member, ct);
+            if (moved.Outcome == "arrived" && draft.Clue is { } placed && proposal.ClueResident is { } knownResident)
+                await RecordClueAsync(c, tx, campaign, actor, new PlaceRecord(place, current.Current.Owner, 1), placed,
+                    knownResident, ct, forArrival: true);
+            return moved;
         }
 
         string? newAgendaNpc = null;

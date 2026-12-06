@@ -15,7 +15,7 @@
 | 10 | The First Descent | The Dungeon Crawler Carl pilot follows Great Library and private playtest readiness. It uses authorized material, reviewed mechanics, and the setting-agnostic Origins route as the first personality-driven campaign. Verify the import-to-play and spoiler gates with the pilot's own material. |
 | 11 | [The Dungeon Speaks](DUNGEON-SPEAKS.md) | Two authorized Discord players start privately, play together in persistent generated scenes, and hand the campaign to a GM. Verify the same character and world state from the dashboard and Discord. |
 | 12 | [The Great Library](GREAT-LIBRARY.md) | A GM imports, reviews, and releases lore from several source formats. Two players can explore the resulting world after a dashboard restart. Report retrieval and extraction quality and leakage against an independent original holdout. |
-| 13 | [Chaos Theory](CHAOS-THEORY.md) | Compare a pacing director, persistent story threads and NPC agendas, and separate mechanical and narrative proposals against the local Qwen baseline. Run the 50-turn control and two longer adventures with diverse player decisions. Retain transcripts for blind review. |
+| 13 | [Chaos Theory](CHAOS-THEORY.md) | Compare a pacing director, persistent story threads, NPC agendas, and separate mechanical and narrative proposals. Run the 50-turn control and two longer adventures with diverse player decisions. Use matched Codex OAuth runs with Luna at `xhigh` for current evaluations. Retain transcripts for blind review. |
 | 14 | System Malfunction | Exercise event-driven achievements and reward budgets in play before introducing optional audience, sponsor, and loot box systems. |
 
 ## Generative Origins

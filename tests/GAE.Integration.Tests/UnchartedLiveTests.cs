@@ -354,12 +354,18 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
     public Task RunsTwoRoomLeadAdventures() => RunLongAdventuresAsync(host, host.Usage, output, combatAware: true,
         pursueClues: true, clueTravelLimit: 4, unlockedClueRoutes: true, pursueRoomLeads: true);
 
+    [UnchartedLiveFact]
+    public Task RunsTwoResolutionAdventures() => RunLongAdventuresAsync(host, host.Usage, output, combatAware: true,
+        pursuePassages: true, pursueClues: true, clueTravelLimit: 4, unlockedClueRoutes: true, pursueRoomLeads: true,
+        inspectObjects: true);
+
     internal sealed record ClueRun(int Found, int Attempted, int Confirmed, int Returned, int Actions, int MissedReturns);
     private enum AdventureTurn { Planned, CombatRecovery, FollowUp }
 
     internal static async Task<ClueRun[]> RunLongAdventuresAsync(GaeWebApplicationFactory host, ContactUsageLog? usage,
         ITestOutputHelper output, bool combatAware, bool pursuePassages = false, bool pursueClues = false,
-        int clueTravelLimit = 2, bool unlockedClueRoutes = false, string campaignPrefix = "chaos", bool pursueRoomLeads = false)
+        int clueTravelLimit = 2, bool unlockedClueRoutes = false, string campaignPrefix = "chaos", bool pursueRoomLeads = false,
+        bool inspectObjects = false)
     {
         using var gm = host.CreateAdminClient();
         using var player = host.CreateUserClient();
@@ -371,6 +377,8 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
         }
         if (pursueRoomLeads)
             output.WriteLine($"ADVENTURE-CONFIG room_leads={host.Services.GetRequiredService<IUnchartedModel>().RoomLeadsEnabled}");
+        if (inspectObjects)
+            output.WriteLine($"ADVENTURE-CONFIG encounter_consequences={host.Services.GetRequiredService<IUnchartedModel>().EncounterConsequencesEnabled}");
         return [await RunAdventureAsync("dispatch", OfficeAdventure, maritime: false),
             await RunAdventureAsync("soundings", MaritimeAdventure, maritime: true)];
 
@@ -447,8 +455,13 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
                 var fixture = First(next, entity => entity.Kind == "feature" && entity.Name == goal?.Fixture)
                     ?? First(next, entity => entity.Kind is "object" or "feature");
                 var leadAction = pursueRoomLeads ? CurrentLeadAction(next, search, inquiry, listening) : null;
-                var interaction = await Send("interact", leadAction ?? (fixture is null ? "Examine " + leg.Observation + "."
-                    : (fixture.Active ? "deactivate " : "activate ") + fixture.Name));
+                var ordinaryInteraction = fixture switch
+                {
+                    null => "Examine " + leg.Observation + ".",
+                    { Kind: "object" } when inspectObjects => "inspect " + fixture.Name,
+                    _ => (fixture.Active ? "deactivate " : "activate ") + fixture.Name
+                };
+                var interaction = await Send("interact", leadAction ?? ordinaryInteraction);
                 if (leadAction is not null)
                 {
                     roomLeadsUsed++;
@@ -875,6 +888,7 @@ public sealed class UnchartedLiveFixture : GaeWebApplicationFactory
             ["FirstContact:Uncharted:Agendas"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_AGENDAS") ?? "false",
             ["FirstContact:Uncharted:GroundedDialogue"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE") ?? "false",
             ["FirstContact:Uncharted:EncounterDirector"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR") ?? "false",
+            ["FirstContact:Uncharted:EncounterConsequences"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ENCOUNTER_CONSEQUENCES") ?? "false",
             ["FirstContact:Uncharted:LocalExploration"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_LOCAL_EXPLORATION") ?? "false",
             ["FirstContact:Uncharted:OmitProposalExamples"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_OMIT_PROPOSAL_EXAMPLES") ?? "false",
             ["FirstContact:Uncharted:ConsequentialPassages"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CONSEQUENTIAL_PASSAGES") ?? "false",

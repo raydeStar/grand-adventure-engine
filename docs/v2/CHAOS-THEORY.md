@@ -658,3 +658,77 @@ The office recovered a moth-stamped hoist plate and linked a chalk-marked depart
 The fresh raw result is `chaos-luna-xhigh-room-lead-long-candidate-1.trx`. The historical reference is `chaos-luna-xhigh-reachable-long-control-1.trx`. The local review packet at `TestResults/chaos-luna-room-lead-blind/transcripts` has four anonymous transcripts with 64 planned turns each. The arm mapping is outside the transcript directory.
 
 The Release suite after the locality guard passed 911 tests with 25 gated or unavailable-backend skips. The two room-lead Chromium scenarios passed with the final guard, including the unanchored entrance observation and the post-restart route hint. NuGet reported zero vulnerable direct or transitive dependencies across the nine projects.
+
+### Different ways to resolve a discovery
+
+Use `ef32492` as the reference. The existing encounter palette chooses what a newly discovered room contains. In the last long candidate, both followed leads ended in inspections. Test a palette that plans what players can do when they arrive. An optional passage can be controlled by a fixture, negotiated with a resident, or left alone when a creature guards it. An object can carry an interpretation for an already met, reachable resident, with discovery beginning at inspection. These use existing commands and persistent graph and clue state. Quiet passages still offer a way through. Explicit routes and player objectives keep their ordinary behavior.
+
+Freeze six generic approaches across the two original settings, covering a fixture, resident, guard, and an object with a reachable witness. Use two variations of the common interactions. Hold the base palette, side-route support, clue support, and model profile fixed. Calibrate the unchanged engine before comparing the new palette. Expect at least four playable consequences per six candidate turns, across at least three methods, and at least two more than the control. A gate earns credit only if the player can leave it closed, return, use the ordinary controller and traverse both ways. A discovery earns credit only if the player inspects the object, visits the known witness and confirms its interpretation. Check campaign and character visibility, unchanged explicit objectives, exact turn replay, and mechanical rejections. The development screen tests delivery. It leaves the 4/5 two-adventure requirement intact.
+
+The PostgreSQL tests cover the three controller types, arrival-time clues, concurrent discovery of one shared room, player-specific inspection, and rejection of an invented witness or a blocked main approach. The scripted long rehearsal completed all 128 planned actions with three side visits and one corroborated clue per adventure. It found no missed returns or unfinished fights. Both Chromium scenarios passed with the experiment on and with the default settings. The scripted dashboard demonstrates the dedicated feature without the general side-passage flag.
+
+The Release solution passed 914 tests with 27 gated or unavailable-backend skips. The NuGet check reported no vulnerable direct or transitive dependencies across the nine projects.
+
+```powershell
+$env:FirstContact__Uncharted__EncounterConsequences = 'true'
+$env:FirstContact__Uncharted__EncounterDirector = 'true'
+$env:FirstContact__Uncharted__EncounterPalette__0 = 'mechanism'
+$env:FirstContact__Uncharted__ConsequentialPassages = 'false'
+pwsh -NoProfile -File scripts/test-first-contact.ps1 -Uncharted -Scripted
+```
+
+Five unchanged Luna `xhigh` calibration passes produced 1, 0, 0, 0 and 1 playable consequences. Only the dispatch ramp changed between passes, offering a usable fixture twice. All 30 approaches arrived without rejection. The mean was 0.40 per six approaches and the sample standard deviation was 0.55. The normal approximation puts 80% sensitivity at about two additional consequences in one paired run. The small, discrete panel limits that estimate to planning. Across 30 calls, Codex reported 410,877 input tokens and 20,965 output tokens in 531.9 seconds of model time. The raw reports are `chaos-luna-consequence-control-1.trx` through `chaos-luna-consequence-control-5.trx`.
+
+Using smoothed per-approach rates, a gain of two in one comparison has an estimated 8.1% false pass rate and 86.5% sensitivity to a real gain of three. For two exact comparisons and a pooled gain of four, those estimates are 1.3% and 90.2%. The estimates cover counts only. The actual screen also checks distinct methods and playable mechanics.
+
+If the paired screen clears its delivery bar, repeat the short comparison and run two 64-command adventures per arm. Fix the planned commands, recovery policy, side visit rules, accessible clue detours and model settings in both arms. The explorer takes the first suitable optional route of each controller kind and uses ordinary commands to leave, revisit, resolve, traverse and return. Clue detours use known passable connections and the existing travel cap. Look for at least two distinct optional route resolutions and a corroborated clue in each candidate setting. Exact planned returns, unfinished fights, validation rejections and accepted unblocked turns reveal mechanical costs. Score the anonymous transcripts using the existing six dimensions, with repetition avoidance reaching at least 4/5 in both settings for the milestone to pass. The short matched screen and one longer pair provide development evidence.
+
+For the short live screen, use the host's ChatGPT sign-in and disposable PostgreSQL. Set the panel to `control` for a calibration pass or `paired` for a matched comparison. The test alternates which arm goes first across the six approaches.
+
+```powershell
+codex login status
+$env:GAE_UNCHARTED_LIVE_PROVIDER = 'CodexCli'
+$env:GAE_UNCHARTED_LIVE_MODEL = 'gpt-5.6-luna'
+$env:GAE_UNCHARTED_LIVE_REASONING = 'xhigh'
+$env:GAE_UNCHARTED_LIVE_ALLOW_REMOTE = 'true'
+$env:GAE_UNCHARTED_LIVE_CONSEQUENCE_PANEL = 'paired'
+dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~ComparesResolutionsOnOrdinaryApproaches --logger 'console;verbosity=detailed'
+```
+
+| Comparison | Control / candidate playable | Control / candidate rejected | Control tokens in / out | Candidate tokens in / out | Control / candidate model time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `chaos-luna-consequence-paired-1.trx` | 0/6 / 6/6 | 0 / 0 | 81,329 / 3,724 | 85,471 / 5,182 | 91.4 s / 118.9 s |
+| `chaos-luna-consequence-paired-2.trx` | 0/6 / 6/6 | 0 / 0 | 81,343 / 3,725 | 85,469 / 6,303 | 90.0 s / 135.7 s |
+
+The candidate delivered two fixture openings, a negotiated route, a guarded route, and two confirmed interpretations in each comparison. All controller actions and clue confirmations used established game turns with six model calls per arm. The short runs verified mechanical variety. The office's joke about charging a tea trolley for floor space appeared in three scenes across both arms of the first comparison.
+
+#### Long adventure comparison
+
+These commands use Codex OAuth, hold the base profile fixed, and record one report per arm in `tests/GAE.Integration.Tests/TestResults`.
+
+```powershell
+$env:GAE_UNCHARTED_LIVE_PROVIDER = 'CodexCli'
+$env:GAE_UNCHARTED_LIVE_MODEL = 'gpt-5.6-luna'
+$env:GAE_UNCHARTED_LIVE_REASONING = 'xhigh'
+$env:GAE_UNCHARTED_LIVE_ALLOW_REMOTE = 'true'
+$env:GAE_UNCHARTED_LIVE_TRANSPORT = 'schema'
+$env:GAE_UNCHARTED_LIVE_MEMORY = 'false'
+$env:GAE_UNCHARTED_LIVE_AGENDAS = 'false'
+$env:GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE = 'true'
+$env:GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR = 'true'
+$env:GAE_UNCHARTED_LIVE_LOCAL_EXPLORATION = 'false'
+$env:GAE_UNCHARTED_LIVE_CONSEQUENTIAL_PASSAGES = 'true'
+$env:GAE_UNCHARTED_LIVE_CLUE_FOLLOWUPS = 'true'
+$env:GAE_UNCHARTED_LIVE_CLUE_ROUTE_AWARE = 'false'
+$env:GAE_UNCHARTED_LIVE_OMIT_PROPOSAL_EXAMPLES = 'false'
+$env:GAE_UNCHARTED_LIVE_ROOM_LEADS = 'true'
+
+dotnet build tests/GAE.Integration.Tests -c Release
+if ($LASTEXITCODE -ne 0) { throw 'The adventure test build failed.' }
+foreach ($arm in 'control', 'candidate') {
+    $env:GAE_UNCHARTED_LIVE_ENCOUNTER_CONSEQUENCES = if ($arm -eq 'candidate') { 'true' } else { 'false' }
+    dotnet test tests/GAE.Integration.Tests -c Release --no-build --filter FullyQualifiedName~RunsTwoResolutionAdventures `
+        --logger "trx;LogFileName=chaos-luna-encounter-consequences-long-$arm-1.trx"
+    if ($LASTEXITCODE -ne 0) { break }
+}
+```

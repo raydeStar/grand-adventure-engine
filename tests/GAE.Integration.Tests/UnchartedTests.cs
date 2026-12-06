@@ -469,11 +469,12 @@ public class UnchartedFixture : FirstContactFixture
 
     protected UnchartedFixture(bool agendas, bool groundedDialogue = false, IReadOnlyList<string>? encounterPalette = null,
         bool localExploration = false, bool consequentialPassages = false, bool clueFollowUps = false,
-        bool routeAwareClues = false, bool roomLeads = false) => Explorer = new ScriptedUnchartedModel
+        bool routeAwareClues = false, bool roomLeads = false, bool encounterConsequences = false) => Explorer = new ScriptedUnchartedModel
     {
         AgendasEnabled = agendas, GroundedDialogueEnabled = groundedDialogue, EncounterPalette = encounterPalette ?? [],
         LocalExplorationEnabled = localExploration, ConsequentialPassagesEnabled = consequentialPassages,
-        ClueFollowUpsEnabled = clueFollowUps, RouteAwareCluesEnabled = routeAwareClues, RoomLeadsEnabled = roomLeads
+        ClueFollowUpsEnabled = clueFollowUps, RouteAwareCluesEnabled = routeAwareClues, RoomLeadsEnabled = roomLeads,
+        EncounterConsequencesEnabled = encounterConsequences
     };
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -532,6 +533,7 @@ internal sealed class ScriptedUnchartedModel : IUnchartedModel, IFirstContactMod
     public bool ClueFollowUpsEnabled { get; init; }
     public bool RouteAwareCluesEnabled { get; init; }
     public bool RoomLeadsEnabled { get; init; }
+    public bool EncounterConsequencesEnabled { get; init; }
     public IReadOnlyList<string> EncounterPalette { get; init; } = [];
 
     public Task<UnchartedDialogueChoice> SelectDialogueAsync(UnchartedDialogueInput input, CancellationToken ct)

@@ -106,7 +106,15 @@ public sealed record UnchartedJournalEntry(DateTimeOffset At, string Place, stri
 public sealed record UnchartedLandmark(string Id, string Name, string Kind, string? ParentId);
 
 /// <summary>Chooses a playable emphasis for a new place and the type of entity that can support it.</summary>
-public sealed record UnchartedEncounterFocus(string Kind, string? EntityKind);
+public sealed record UnchartedEncounterFocus(string Kind, string? EntityKind,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PreferResolution = false)
+{
+    [JsonIgnore]
+    public bool OffersControlledPassage => PreferResolution && Kind is "mechanism" or "resident" or "hazard";
+
+    [JsonIgnore]
+    public bool OffersArrivalClue => PreferResolution && Kind == "discovery";
+}
 
 /// <summary>Supplies public, reviewed evidence and nearby established geography to the proposal provider.</summary>
 public sealed record UnchartedInput(
@@ -195,6 +203,9 @@ public interface IUnchartedModel
 
     /// <summary>Offers ordinary actions tied to a room's established discovery when they answer a local probe.</summary>
     bool RoomLeadsEnabled => false;
+
+    /// <summary>Varies which ordinary action can resolve a new encounter selected by the route director.</summary>
+    bool EncounterConsequencesEnabled => false;
 
     /// <summary>Lists the enabled encounter focuses in their preferred order. An empty palette leaves exploration unchanged.</summary>
     IReadOnlyList<string> EncounterPalette => [];

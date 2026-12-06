@@ -55,8 +55,12 @@ const responses = {
       entities: [{ kind: 'creature', name: 'Unfiled Complaint', description: 'An accordion of overdue paperwork.' },
         { kind: 'feature', name: 'Airflow Lever', description: 'The brass handle smells of office tea.' }]
     };
-    if (process.env.FirstContact__Uncharted__RoomLeads?.toLowerCase() === 'true' && encounterFocus?.kind === 'mechanism')
+    if (encounterFocus?.preferResolution) {
+      room.access = 'open';
+      room.entities = room.entities.filter(entity => entity.kind === encounterFocus.entityKind);
+    } else if (process.env.FirstContact__Uncharted__RoomLeads?.toLowerCase() === 'true' && encounterFocus?.kind === 'mechanism') {
       room.entities = room.entities.filter(entity => entity.kind === 'feature');
+    }
     if (schema.properties.sidePassage) room.sidePassage = {
       name: 'Air Intake Crawlway', gatekeeper: 'Airflow Lever', destination: 'Air Intake Landing',
       description: 'A clean current of air crosses a maintenance landing beneath the intake.'

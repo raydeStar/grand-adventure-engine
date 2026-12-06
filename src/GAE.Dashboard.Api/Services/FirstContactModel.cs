@@ -244,6 +244,9 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
     public bool RoomLeadsEnabled => config.GetValue<bool>("FirstContact:Uncharted:RoomLeads");
 
     /// <inheritdoc />
+    public bool EncounterConsequencesEnabled => config.GetValue<bool>("FirstContact:Uncharted:EncounterConsequences");
+
+    /// <inheritdoc />
     public IReadOnlyList<string> EncounterPalette => config.GetValue<bool>("FirstContact:Uncharted:EncounterDirector")
         ? config.GetSection("FirstContact:Uncharted:EncounterPalette").Get<string[]>()
             ?? ["resident", "mechanism", "discovery", "quiet", "hazard"]
@@ -311,9 +314,12 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
             ? "\nAnswer the supplied topic through the present NPC as an encounter with an empty entities array. Use only their knowledge and the observed scene. Acknowledge when they do not have the answer."
             : "";
         var focus = ConstrainEncounterFocus(schema, input.EncounterFocus);
-        var sidePassage = ConsequentialPassagesEnabled && input.AllowedOutcomes.Any(outcome => outcome is "location" or "sublocation" or "region")
-            ? AllowSidePassage(schema) : "";
-        var clue = ClueFollowUpsEnabled && input.KnownResidents is { Count: > 0 } residents ? AllowClue(schema, residents) : "";
+        var focusedGate = input.EncounterFocus?.OffersControlledPassage == true;
+        var offersGate = input.EncounterFocus is { PreferResolution: true } ? focusedGate : ConsequentialPassagesEnabled;
+        var sidePassage = offersGate && input.AllowedOutcomes.Any(outcome => outcome is "location" or "sublocation" or "region")
+            ? AllowSidePassage(schema, focusedGate) : "";
+        var clue = ClueFollowUpsEnabled && input.KnownResidents is { Count: > 0 } residents
+            ? AllowClue(schema, residents, input.EncounterFocus?.OffersArrivalClue == true) : "";
         if (input.RoomLead is { } roomLead)
         {
             schema["properties"]!["leadEntityId"] = JsonSerializer.SerializeToNode(new { type = "string", @enum = new[] { "", roomLead.EntityId } });
@@ -358,7 +364,7 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
         }
     }
 
-    private static string AllowSidePassage(JsonNode schema)
+    private static string AllowSidePassage(JsonNode schema, bool fromFocus)
     {
         schema["properties"]!["sidePassage"] = JsonNode.Parse("""
             {"type":["object","null"],"additionalProperties":false,
@@ -369,6 +375,16 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
                 "description":{"type":"string","minLength":1,"maxLength":600}}}
             """);
         schema["required"]!.AsArray().Add("sidePassage");
+        if (fromFocus)
+            return """
+
+                For a newly arrived room, give the focused entity a real purpose by including one optional sidePassage if it
+                fits the player's approach. Keep the main approach and return open. The named controller stays in the first room.
+                Provide a distinct entrance and destination with a tangible reason to visit. Copy the exact controller's name from
+                entities. A feature opens the way when operated, a resident can grant local permission, and a creature bars only the
+                optional route until defeated. The description can show the obstacle and why it matters. The explorer decides whether
+                to act. Use null for an existing connection, an obstacle, nothing, or a room where the optional fork would not fit.
+                """;
         return """
 
             If a travel request seeks access to a gated place, place the explorer on the near side of the barrier when that
@@ -381,7 +397,7 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
             """;
     }
 
-    private static string AllowClue(JsonNode schema, IReadOnlyList<UnchartedKnownResident> residents)
+    private static string AllowClue(JsonNode schema, IReadOnlyList<UnchartedKnownResident> residents, bool forArrival)
     {
         schema["properties"]!["clue"] = JsonNode.Parse("""
             {"type":["object","null"],"additionalProperties":false,
@@ -393,6 +409,14 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
         schema["properties"]!["clue"]!["properties"]!["residentId"]!["enum"] =
             JsonSerializer.SerializeToNode(residents.Select(resident => resident.Id).ToArray());
         schema["required"]!.AsArray().Add("clue");
+        if (forArrival)
+            return """
+
+                In a new location, reward inspection of a new object with a reason to consult a knownResident. Copy the exact name
+                of the object from entities and the exact ID of a supplied resident whose expertise fits it. Show a visible feature
+                of the object; reserve a concrete, different interpretation for the resident. Establish no benefits or rules and make
+                no claim that the player has already inspected it or asked about it. Use null if there is no new room or meaningful link.
+                """;
         return """
 
             If this search finds an object whose meaning a knownResident can explain, return an encounter and one clue.
@@ -408,6 +432,8 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
     {
         if (focus is null)
             return "";
+        if (focus.PreferResolution)
+            schema["properties"]!["access"]!["enum"] = JsonSerializer.SerializeToNode(new[] { "open" });
         var entities = schema["properties"]!["entities"]!;
         if (focus.EntityKind is { } kind)
             entities["items"]!["properties"]!["kind"]!["enum"] = JsonSerializer.SerializeToNode(new[] { kind });

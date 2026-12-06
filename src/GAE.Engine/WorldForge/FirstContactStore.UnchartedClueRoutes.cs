@@ -8,18 +8,22 @@ public sealed partial class FirstContactStore
     private sealed record ClueRoute(int Steps, string FirstPassage);
 
     private static async Task<List<UnchartedKnownResident>> ReachableClueResidentsAsync(NpgsqlConnection c, string campaign,
-        string actor, PlaceRecord origin, CancellationToken ct)
+        string actor, PlaceRecord origin, CancellationToken ct, bool forArrival = false)
     {
         var routes = await ReadClueRoutesAsync(c, null, campaign, actor, origin, requireReturn: true, ct);
-        if (routes.Count == 0)
+        if (forArrival)
+            routes[origin.Place.Id] = new ClueRoute(0, "");
+        // The new open passage adds two steps to the round trip.
+        var destinations = routes.Where(route => !forArrival || route.Value.Steps <= 4).ToArray();
+        if (destinations.Length == 0)
             return [];
-        var destinations = routes.ToArray();
         return await ReadAsync(c, null, """
             SELECT e.id,e.shape->>'name',p.shape->>'name',e.shape->>'description',route.steps,
                 (SELECT count(*)::int FROM uc_clue_discovery seen JOIN uc_clue clue USING(campaign,artifact)
                  WHERE seen.campaign=e.campaign AND seen.actor=$2 AND clue.resident=e.id) AS prior_clues
             FROM unnest($4::text[],$5::int[]) AS route(place,steps)
             JOIN uc_place p ON p.campaign=$1 AND p.id=route.place AND p.owner=$3
+            JOIN uc_discovery d ON (d.campaign,d.place,d.actor)=(p.campaign,p.id,$2)
             JOIN uc_entity e ON (e.campaign,e.place)=(p.campaign,p.id)
             WHERE e.shape->>'kind'='npc' AND p.shape->>'requiresDiscovery' IS DISTINCT FROM 'true'
             ORDER BY prior_clues,route.steps,e.id LIMIT 4

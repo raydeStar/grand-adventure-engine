@@ -25,10 +25,11 @@ public sealed partial class FirstContactStore
             ct, campaign, actor, origin.Place.Id, origin.Owner);
 
     private static UnchartedKnownResident ValidateClue(UnchartedProposal draft, UnchartedClueDraft clue,
-        IReadOnlyList<UnchartedKnownResident>? residents)
+        IReadOnlyList<UnchartedKnownResident>? residents, bool forArrival)
     {
         var known = residents?.FirstOrDefault(resident => resident.Id == clue.ResidentId);
-        if (draft.Outcome != "encounter" || !Fits(clue.Artifact, 80) || !Fits(clue.Interpretation, 260) ||
+        var validOutcome = forArrival ? draft.Outcome is "location" or "sublocation" or "region" : draft.Outcome == "encounter";
+        if (!validOutcome || !Fits(clue.Artifact, 80) || !Fits(clue.Interpretation, 260) ||
             known is null ||
             !draft.Entities.Any(entity => entity.Kind == "object" && WorldKey(entity.Name) == WorldKey(clue.Artifact)))
             throw new FirstContactException(502, "The clue needs one discovered object and an eligible resident.");
@@ -36,12 +37,14 @@ public sealed partial class FirstContactStore
     }
 
     private static async Task<string?> RecordClueAsync(NpgsqlConnection c, NpgsqlTransaction tx, string campaign,
-        string actor, PlaceRecord origin, UnchartedClueDraft clue, UnchartedKnownResident resident, CancellationToken ct)
+        string actor, PlaceRecord origin, UnchartedClueDraft clue, UnchartedKnownResident resident, CancellationToken ct,
+        bool forArrival = false)
     {
         var artifact = WorldId(origin.Place.Id, WorldKey(clue.Artifact));
         var routeAware = resident.RoundTripSteps is not null;
         var returnablePlaces = routeAware
-            ? (await ReadClueRoutesAsync(c, tx, campaign, actor, origin, requireReturn: true, ct)).Keys.ToArray()
+            ? (await ReadClueRoutesAsync(c, tx, campaign, actor, origin, requireReturn: true, ct))
+                .Where(route => !forArrival || route.Value.Steps <= 6).Select(route => route.Key).ToArray()
             : [];
         var inserted = await WriteAsync(c, tx, """
             INSERT INTO uc_clue(campaign,artifact,resident,interpretation,subject_key,qualified_key)
@@ -56,6 +59,8 @@ public sealed partial class FirstContactStore
             return null;
         if (inserted != 1)
             throw Conflict("The clue's resident is no longer available to this explorer.");
+        if (forArrival)
+            return null;
         return await DiscoverClueAsync(c, tx, campaign, actor, origin, artifact, ct)
             ?? throw Conflict("The clue is no longer available to this explorer.");
     }

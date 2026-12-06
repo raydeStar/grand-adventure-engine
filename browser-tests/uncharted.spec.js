@@ -7,7 +7,10 @@ const players = ['expedition-one', 'expedition-two'];
 const secret = process.env.GAE_FIRST_CONTACT_BROWSER_PLAYER_PASSWORD;
 const baseURL = process.env.PLAYWRIGHT_BASE_URL;
 const scripted = process.env.GAE_UNCHARTED_BROWSER_SCRIPTED === 'true';
-const sidePassages = scripted && process.env.FirstContact__Uncharted__ConsequentialPassages?.toLowerCase() === 'true';
+const directedPassages = scripted && process.env.FirstContact__Uncharted__EncounterConsequences?.toLowerCase() === 'true'
+  && process.env.FirstContact__Uncharted__EncounterDirector?.toLowerCase() === 'true'
+  && process.env.FirstContact__Uncharted__EncounterPalette__0 === 'mechanism';
+const sidePassages = directedPassages || scripted && process.env.FirstContact__Uncharted__ConsequentialPassages?.toLowerCase() === 'true';
 const clueFollowUps = scripted && process.env.FirstContact__Uncharted__ClueFollowUps?.toLowerCase() === 'true';
 const routeAwareClues = clueFollowUps && process.env.FirstContact__Uncharted__RouteAwareClues?.toLowerCase() === 'true';
 const roomLeads = scripted && process.env.FirstContact__Uncharted__RoomLeads?.toLowerCase() === 'true';
@@ -127,6 +130,7 @@ test.describe('Uncharted Territory', () => {
         await expect(first.locator('#place')).toHaveText(entrance);
       }
       const explored = await send(first, 'Follow the ventilation shaft.');
+      if (directedPassages) expect(explored.outcome).toBe('arrived');
       if (explored.outcome === 'blocked') {
         const control = first.locator('#entities li').filter({ hasText: 'Release for' });
         await control.getByRole('button', { name: 'Activate', exact: true }).click();
