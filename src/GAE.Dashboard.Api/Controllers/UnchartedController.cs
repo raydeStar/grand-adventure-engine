@@ -39,6 +39,12 @@ public sealed class UnchartedController(IUnchartedGameMaster game, FirstContactS
     public async Task<IActionResult> Journal(string campaign, CancellationToken ct)
         => Ok(await game.JournalAsync(campaign, Actor, ct));
 
+    /// <summary>Shows approved world configurations and the campaign's current selection to a GM.</summary>
+    [HttpGet("{campaign}/uncharted/ruleset")]
+    [Authorize(Policy = DashboardPolicies.AdminAccess)]
+    public async Task<IActionResult> Ruleset(string campaign, CancellationToken ct)
+        => Ok(await store.GetRpgRulesetSelectionAsync(campaign, ct));
+
     /// <summary>Snapshots the GM's selected world rules before the campaign starts.</summary>
     [HttpPut("{campaign}/uncharted/ruleset/{worldId}")]
     [Authorize(Policy = DashboardPolicies.AdminAccess)]

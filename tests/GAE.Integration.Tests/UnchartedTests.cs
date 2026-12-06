@@ -18,6 +18,31 @@ namespace GAE.Integration.Tests;
 public sealed class UnchartedTests(UnchartedFixture host, ITestOutputHelper output) : IClassFixture<UnchartedFixture>
 {
     [Fact]
+    public async Task GmPlansAndPinsStartingRulesBeforeTheFirstCharacter()
+    {
+        const string campaign = "ruleset-review";
+        using var gm = host.CreateAdminClient();
+        using var player = host.CreateUserClient();
+        FirstContactPanel.EnableWrites(gm, player);
+        await SetupAsync(gm, campaign, "Starting Rules", "department-of-downward-mobility.md", "user");
+        var initial = await FirstContactPanel.GetAsync<UnchartedRulesetSelection>(gm, $"{campaign}/uncharted/ruleset");
+        Assert.False(initial.Locked);
+        Assert.Null(initial.Revision);
+        Assert.Contains(initial.Choices, world => world.WorldId == initial.WorldId);
+        using var unauthorized = await player.GetAsync(Route(campaign, "ruleset"));
+        Assert.Equal(HttpStatusCode.Forbidden, unauthorized.StatusCode);
+
+        using var pinned = await gm.PutAsJsonAsync(Route(campaign, $"ruleset/{initial.WorldId}"), new { });
+        pinned.EnsureSuccessStatusCode();
+        var revision = (await pinned.Content.ReadFromJsonAsync<UnchartedRulesetBinding>())!;
+        await PlayAsync(player, campaign, "look");
+        var started = await FirstContactPanel.GetAsync<UnchartedRulesetSelection>(gm, $"{campaign}/uncharted/ruleset");
+        Assert.True(started.Locked);
+        Assert.Equal(revision.WorldId, started.WorldId);
+        Assert.Equal(revision.Revision, started.Revision);
+    }
+
+    [Fact]
     public async Task HoldoutDiscoversThirtyUndefinedPlacesAndReturnsThroughTheSameGraph()
     {
         const string campaign = "arum-holdout";
@@ -436,9 +461,13 @@ public sealed class UnchartedTests(UnchartedFixture host, ITestOutputHelper outp
     }
 }
 
-public sealed class UnchartedFixture : FirstContactFixture
+public class UnchartedFixture : FirstContactFixture
 {
-    internal ScriptedUnchartedModel Explorer { get; } = new();
+    internal ScriptedUnchartedModel Explorer { get; }
+
+    public UnchartedFixture() : this(agendas: false) { }
+
+    protected UnchartedFixture(bool agendas) => Explorer = new ScriptedUnchartedModel { AgendasEnabled = agendas };
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -486,6 +515,7 @@ internal sealed class ScriptedUnchartedModel : IUnchartedModel, IFirstContactMod
     internal int Requests => Volatile.Read(ref _requests);
     internal UnchartedInput? LastInput { get; private set; }
     public string CompilerVersion => "scripted-uncharted/1";
+    public bool AgendasEnabled { get; init; }
 
     internal void RaceNextRequests() => _race = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -521,6 +551,15 @@ internal sealed class ScriptedUnchartedModel : IUnchartedModel, IFirstContactMod
         if (input.Action == "search")
             return new("encounter", "", "One locker coughs up a wounded complaint.", "open", "",
                 [new("creature", "Unfiled Complaint", "It bends like a bellows and has a bruised paper corner.")]);
+        if (input.Target.Contains("regulator workshop", StringComparison.OrdinalIgnoreCase))
+            return new("location", "Night Workshop", "Cooling pipes tick as the workshop loses pressure.", "open", "",
+                [new("npc", "Sealwright Iona", "She keeps the seals from drying out."),
+                    new("feature", "Brass Regulator", "Turning it sends water to the seal trough.")],
+                Agenda: new("Sealwright Iona", "Brass Regulator", "Refill the seal trough before the leather dries."));
+        if (input.Target.Contains("unwired workshop", StringComparison.OrdinalIgnoreCase))
+            return new("location", "Unwired Workshop", "Empty mounts mark the walls.", "open", "",
+                [new("npc", "Sealwright Iona", "She counts empty mounts.")],
+                Agenda: new("Sealwright Iona", "Brass Regulator", "Refill the seal trough."));
         if (input.Target.Contains("short service ladder", StringComparison.Ordinal))
             return new("connection", "", "A ladder reaches the survey entrance.", "open",
                 Assert.Single(input.Landmarks, place => place.Kind == "region").Id, []);

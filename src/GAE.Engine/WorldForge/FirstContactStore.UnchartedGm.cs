@@ -22,7 +22,8 @@ public sealed partial class FirstContactStore
             var view = await UnchartedSnapshotAsync(c, null, campaign, actor, ct);
             var member = await ReadRpgCharacterAsync(db, c, null, campaign, actor, ct);
             var origin = (await ReadOriginAsync(c, null, campaign, actor, null, ct))?.Origin;
-            details.Add(new UnchartedDossierPlayer(actor, paused.Contains(actor), view.Scene,
+            var scene = uncharted.AgendasEnabled ? await AttachAgendasAsync(c, campaign, view.Scene, ct) : view.Scene;
+            details.Add(new UnchartedDossierPlayer(actor, paused.Contains(actor), scene,
                 member is null ? null : ProjectRpgSheet(member), origin?.Accepted == true ? origin : null));
         }
         var locations = await ReadAsync(c, null, """
@@ -118,6 +119,9 @@ public sealed partial class FirstContactStore
             await db.Database.UseTransactionAsync(tx, ct);
             var effect = await ApplyGmInterventionAsync(db, c, tx, campaign, scene, request, ct);
             await BumpPlaceAsync(c, tx, campaign, request.Place, ct);
+            if (uncharted.AgendasEnabled && request is { Kind: "feature", Active: true } &&
+                scene.Scene.Entities.Any(entity => entity.Id == request.Target && !entity.Active))
+                effect = await ApplyAgendaProgressAsync(c, tx, campaign, request.Place, request.Target, effect, advanceClock: false, ct);
             var updated = await UnchartedSnapshotAsync(c, tx, campaign, request.Actor, ct);
             var turn = new UnchartedTurn(Guid.NewGuid(), request.Place, scene.Scene.Version, "GM intervention approved");
             var result = new UnchartedResult(effect.Outcome, effect.Message, request.Place, updated.Scene.Version, Rolls: effect.Rolls);

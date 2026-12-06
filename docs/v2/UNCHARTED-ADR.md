@@ -25,3 +25,11 @@ Drafting is actor-private and leaves the graph untouched. Accepting one reviewed
 3. Bind each campaign to a specific existing world ruleset revision. Adapt an accepted origin into a standard character with the existing character-creation and item-template validators. Keep character inventory, proficiencies, resources and entity references in typed state. Give the new route explicit receipts for their changes.
 4. Extract a mechanical resolver that produces a validated change set from a snapshot. Commit that set and the graph event in one PostgreSQL transaction. Existing `GameEngine` turns can keep their current persistence entry point while the new resolver is adopted. Cover items, equipment, checks, combat, stale retries and cross-campaign denial with the real database.
 5. Verify the same two-player journey in Discord and the dashboard, including private introduction, handoff to the shared map, competing mutations, and recovery after restart. Keep the Uncharted flag separate until parity is measured.
+
+## Starting rules and creative experiments
+
+GMs can review available world rules in the Uncharted dashboard and pin a revision before the first character starts. The same campaign transaction used for that pin prevents changes after startup. Character sheets and accepted origins use the pinned configuration. Imported candidate rules remain in the archive for editorial review.
+
+The agenda experiment accepts a goal only when it names a newly added local NPC and operable fixture. The engine stores their stable identities in the same transaction as the scene. It counts consequential local turns and resolves the goal after a real activation. Both the dashboard and Discord show the scene's own agenda data. Private introductions keep these records inside the existing place access boundary.
+
+Agenda planning can use its own model name and endpoint through `FirstContact__Models__CreativePlanning`. The proposal and library extraction profiles remain independently configured. A separately configured narration profile was tested and removed after it produced prose that contradicted an approved setting rule and described actions outside the committed result. See the [experimental results and controls](CHAOS-THEORY.md).

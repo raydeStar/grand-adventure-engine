@@ -2,7 +2,7 @@
   'use strict';
 
   const $ = id => document.getElementById(id);
-  const state = { campaign: '', admin: false, scene: null, origin: null, pending: null, busy: false };
+  const state = { campaign: '', admin: false, scene: null, origin: null, pending: null, busy: false, ruleset: null };
   const route = path => '/' + encodeURIComponent(state.campaign) + '/uncharted/' + path;
 
   async function request(path, method = 'GET', data) {
@@ -77,6 +77,17 @@
       if (entity.kind === 'creature' && entity.hp !== 0)
         line.append(' ', button('Attack', 'attack ' + entity.name));
       if (entity.hp === 0) line.append(' (defeated)');
+      return line;
+    }));
+    const agendas = scene.agendas ?? [];
+    $('agendas').hidden = !agendas.length;
+    $('agendas').replaceChildren(...agendas.map(agenda => {
+      const condition = { open: 'Open', urgent: 'Urgent', resolved: 'Completed' }[agenda.stage];
+      const line = label('li', agenda.stage === 'resolved'
+        ? `${condition} · ${agenda.npc} requested activation of ${agenda.fixture}.`
+        : `${condition} · ${agenda.npc}: ${agenda.goal}`);
+      if (agenda.stage !== 'resolved')
+        line.append(' ', button(`Activate ${agenda.fixture}`, 'activate ' + agenda.fixture));
       return line;
     }));
     $('history').replaceChildren(...scene.recentEvents.map(event => label('li', event)));
@@ -164,6 +175,10 @@
           () => request(route('gm/players/' + encodeURIComponent(actor) + '/' + !player.paused), 'PUT')));
       if (player.origin) detail.append(label('p', player.origin.draft.hook));
       if (sheet) detail.append(gmButton('Stage health recovery', () => stage('restore')));
+      for (const agenda of scene.agendas ?? [])
+        detail.append(label('p', agenda.stage === 'resolved'
+          ? `${agenda.npc} · completed request to activate ${agenda.fixture}`
+          : `${agenda.npc} · ${agenda.stage} · ${agenda.goal}`));
       for (const entity of scene.entities) {
         detail.append(label('p', entity.name + ' · ' + entity.description));
         if (entity.kind === 'feature') detail.append(gmButton(`Stage ${entity.active ? 'deactivation' : 'activation'} of ${entity.name}`,
@@ -212,9 +227,33 @@
     if (campaign === state.campaign) renderOrigin(result.origin, result.canPreview);
   }
 
+  function previewRuleset() {
+    const current = state.ruleset;
+    const choice = current?.choices.find(option => option.worldId === $('ruleset').elements.world.value);
+    const pin = current?.revision ? `Pinned revision ${current.revision.slice(0, 12)}${current.locked ? ' · Characters started' : ''}` : 'Awaiting GM approval';
+    const summary = choice ? `Starting gold ${choice.startingGold}. Starting items ${[...new Set(choice.startingItems)].join(', ') || 'none'}.` : '';
+    $('ruleset-preview').textContent = current ? [summary, pin].filter(Boolean).join(' ') : '';
+  }
+
+  async function loadRuleset() {
+    const campaign = state.campaign;
+    const current = await request(route('ruleset'));
+    if (campaign !== state.campaign) return;
+    state.ruleset = current;
+    const select = $('ruleset').elements.world;
+    select.replaceChildren(...current.choices.map(choice => new Option(choice.name, choice.worldId)));
+    if (!current.choices.some(choice => choice.worldId === current.worldId))
+      select.add(new Option(current.worldId, current.worldId));
+    select.value = current.worldId;
+    select.disabled = current.locked || !current.choices.length;
+    $('ruleset').querySelector('button').disabled = select.disabled;
+    previewRuleset();
+  }
+
   async function changeCampaign(campaign) {
     state.campaign = campaign;
     state.scene = state.pending = null;
+    state.ruleset = null;
     renderOrigin(null, false);
     $('log').replaceChildren();
     $('knowledge').replaceChildren();
@@ -222,7 +261,9 @@
     $('gm').hidden = !state.admin || !campaign;
     if (!campaign) return;
     if (state.admin) {
-      const [profile] = await Promise.all([request(route('personality')), loadDossier()]);
+      $('ruleset').elements.world.disabled = $('ruleset').querySelector('button').disabled = true;
+      previewRuleset();
+      const [profile] = await Promise.all([request(route('personality')), loadDossier(), loadRuleset()]);
       if (campaign !== state.campaign) return;
       for (const [name, value] of Object.entries(profile)) $('profile').elements.namedItem(name).value = value;
     }
@@ -309,6 +350,21 @@
   onForm('profile', async data => {
     await request(route('personality'), 'PUT', data);
     status('Personality saved for future discoveries.');
+  });
+  $('ruleset').elements.world.addEventListener('change', previewRuleset);
+  onForm('ruleset', async data => {
+    const campaign = state.campaign;
+    const submit = $('ruleset').querySelector('button');
+    submit.disabled = true;
+    try {
+      await request(route('ruleset/' + encodeURIComponent(data.world)), 'PUT');
+      if (campaign !== state.campaign) return;
+      await loadRuleset();
+      status('Starting rules pinned.');
+    } catch (error) {
+      if (campaign === state.campaign) await loadRuleset();
+      throw error;
+    }
   });
   onForm('fact', async data => {
     await request(route('facts'), 'PUT', data);

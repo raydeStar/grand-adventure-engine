@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Uncharted Territory | Grand Adventure Engine</title>
   <link rel="stylesheet" href="css/first-contact.css?v=1">
-  <script src="js/uncharted.js?v=3" defer></script>
+  <script src="js/uncharted.js?v=5" defer></script>
 </head>
 <body>
   <header>
@@ -42,6 +42,7 @@
       <ol id="log" aria-live="polite"></ol>
       <div id="routes"></div>
       <ul id="entities"></ul>
+      <ul id="agendas" aria-label="Local objectives" hidden></ul>
       <details>
         <summary>Character sheet</summary>
         <div id="sheet"></div>
@@ -61,6 +62,11 @@
     </section>
     <details id="gm" hidden>
       <summary>GM controls</summary>
+      <form id="ruleset">
+        <label>Starting rules <select name="world" required></select></label>
+        <p id="ruleset-preview"></p>
+        <button>Pin rules for this campaign</button>
+      </form>
       <form id="gm-control">
         <label><input name="paused" type="checkbox"> Pause AI turns for the campaign</label>
         <label><input name="reviewVictories" type="checkbox"> Review creature defeats before committing</label>

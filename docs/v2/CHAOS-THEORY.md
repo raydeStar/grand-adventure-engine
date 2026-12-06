@@ -44,8 +44,64 @@ The first pacing pilot selected five distinct directions and both arms passed th
 
 The already-installed Qwen 3.8 27B Q4_K_S used the same six scenarios, 8,192 context, seed 17, zero temperature, local schema transport, and memory-off input. Both models used five model calls. The larger model passed 5/6 compared with 6/6 for the 9B control. Its incompatible proposal in the wall investigation was rejected. It repeated paperwork restrictions and stale toner, so this screen showed no increase in variety. The larger model consumed 3,386 input and 1,284 output tokens with a 3,707 ms model median and 4,508 ms nearest-rank p95. The 9B model used 3,386 input and 1,083 output tokens, with a 2,031 ms median and 2,465 ms p95. Keep the 9B profile as the control. The raw comparison is `chaos-stronger-qwen27b.trx`.
 
+### Agenda candidate plan
+
+At `01aefed`, the second candidate tests whether a resident's goal changes what players can do after the introductory scene. One optional agenda can bind a new NPC to a new local fixture. The host persists those IDs and owns the transition from open to urgent to resolved. Three consequential turns in the location make an outstanding goal urgent. An actual activation of the linked fixture can resolve it for everyone who can visit that scene. No extra proposal call is needed.
+
+The behavior gate is four of five distinct development scenes with a valid, visible agenda that can be resolved through ordinary play, with zero unauthorized rewards or visibility changes. The prediction is four delivered scenes out of five, with moderate confidence. This gate detects whether the mechanism produces playable goals. It does not estimate the variance of a qualitative repetition score. Keep the Qwen 9B settings and use five independent instances of the original development campaign. If the gate passes, compare the same 50-turn and longer adventures against their control, and judge the anonymized results using the same rubric. The guardrails are no missed return, duplicate mutation, disclaimer about rules in the output, or exposure of a private agenda. A candidate whose first appearance is richer but whose later choices remain equivalent to the control falls short.
+
+The first agenda prompt delivered 0/5. It produced NPCs and plausible props but consistently classified the operable things as inert objects. The engine therefore declined the agendas. The revised candidate makes the object versus fixture distinction explicit in the proposal instructions while keeping the same stage transitions and behavior gate.
+
+The second prompt yielded four scenes containing a resident and a fixture. Just one supplied a valid agenda, and its proposed action did not clearly match that fixture. The third candidate provides the newly proposed resident and fixture to a dedicated creative-planning call. The host supplies both identities. The call writes why activating the fixture matters to that resident. The four-of-five gate is unchanged. The new cost budget is at most one additional call in eligible scenes.
+
+The third pilot delivered 3/5 with five planning calls. One entrance was blocked, and another candidate had a resident and fixture without a usable goal. The fourth revision constrains the planning response to the host's existing 140-character limit. The proposal, activation, and acceptance rules are unchanged.
+
+The fourth revision scored 3/5, 2/5, and 4/5 across three unchanged runs. Every reached destination in those runs offered a resolvable fixture goal. The six missed cases were blocked entrances. The 4/5 repeat qualifies the configuration for a longer comparison while the spread limits what the short screen alone can establish.
+
+| Agenda adventure | Committed | Exact returns | Missed returns | Recorded rolls | Resolved requests | Model calls | Input tokens | Output tokens | Model p50 | Model p95 | Wall time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Department dispatch | 52/64 | 3 | 0 | 8 | 8 | 66 | 81,489 | 9,459 | 1,858 ms | 2,256 ms | 94.3 s |
+| Maritime soundings | 53/64 | 4 | 0 | 3 | 7 | 55 | 70,822 | 9,568 | 1,961 ms | 2,631 ms | 91.8 s |
+
+The long run recorded 15 resolved requests with the original renderer. It committed 105 of 128 turns versus 112 for the control and used 41 agenda-planning calls. All 23 rejected turns were direct questions or negotiations with present NPCs. Nineteen proposed additional entities, two proposed incompatible operations, and two proposed events outside the exploration contract. This one run supplies evidence for keeping the experiment off by default. The agendas gave the player reasons to operate local fixtures. The office repeatedly used stamps, override switches, and toner. The maritime run gave the player more varied terrain, from a driftwood maze to a kiln, while reusing ledge descriptions and sluice or pressure controls. The transcript review puts repetition avoidance at 2/5 and 3/5, respectively. The default 9B configuration remains in place. The raw report is `chaos-diverse-agenda-1.trx`.
+
+The prototype now names the exact fixture operation in urgency and completion notices. An NPC's motivation can explain an outstanding request. Completing it establishes the activation alone. The live harness now counts persisted stage transitions instead of matching narration.
+
+The Release solution rerun passed 875 tests with 11 live checks skipped. The scripted desktop Chromium demonstration passed both ruleset pinning and two-player interaction, then recovered the shared state in a fresh dashboard process. The broader dashboard failures are recorded separately in the [original browser baseline](TEST-BASELINE.md).
+
+### Separate presentation candidate plan
+
+The last candidate tests whether a narrow presentation contract improves scene texture and repairs the dialogue failure seen in the long control. The engine validates the structured plan, then can request a separate sensory beat based on that plan. The turn includes the beat only if the host commits the proposed encounter or arrival. Dialogue uses a prose-only model response for the named resident and the host decides whether the player earns that response. It cannot add any entity.
+
+Use the same Qwen 9B profile for both stages of the initial comparison, with both the agenda and memory flags off. Narration may be configured separately. The short gate is all six mechanical scenarios passing and at least four generated beats visibly fitting the accepted plan or resident, with no inaccurate state claims. Expect one additional call for an eligible discovery, and one total model call for a conversation. Reject results that duplicate the underlying description or present checks, inventory, rewards, or an uncommitted success as prose. Compare the two fixed long adventures after the short gate and retain the individual mechanical outcomes, model costs, and anonymized transcripts.
+
+The short presentation run passed 6/6 mechanically and presented four validation-compatible scene beats. A blocked entry stayed in the original location and showed only the engine result. The voice remained heavily focused on forms, signatures and toner. The run used five proposal calls and five presentation calls. One of the proposed beats was unused because the entrance was blocked.
+
+| Separate presentation adventure | Committed | Exact returns | Missed returns | Recorded rolls | Model calls | Input tokens | Output tokens | Model p50 | Model p95 | Wall time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Department dispatch | 62/64 | 4 | 0 | 8 | 60 | 51,819 | 7,674 | 815 ms | 2,088 ms | 75.2 s |
+| Maritime soundings | 64/64 | 2 | 0 | 13 | 68 | 57,123 | 8,590 | 836 ms | 2,127 ms | 83.7 s |
+
+The prose-only NPC calls eliminated the long control's invalid dialogue proposals. The separate prose also described the player pressing a button during a listening action and invented an exception to the maritime rule about water. The new scenes still repeated paperwork obstacles and several variations of the same shoreline location. The mechanical commit rate improved from 112/128 to 126/128. The longer run failed the grounding and repetition gates, so the candidate was removed. The source snapshot is retained in the repository root's ignored `TestResults/chaos-presentation-v1-source` directory. The short report and `chaos-diverse-presentation-1.trx` remain with the integration test reports.
+
 Compare the next three mechanisms as separate opt-in configurations against an unchanged control. Test the pacing director first, persistent threads and NPC agendas second, then a mechanically validated proposal followed by a separate presentation step. Preserve existing state and baseline sampling for each comparison. Develop on the short proposal panel and reserve the longer paired transcripts for the continuation check. Keep the turn lists and adjudication rules fixed across the comparison.
 
 Score paired transcripts under anonymous IDs across creativity, coherence, player agency, campaign voice, repetition, and continuity. For repetition, mark a recurrence as a callback when it changes a decision, reveals a consequence, or develops an established person or thread. Count recycled pressures, gags, and resolutions without new consequences as repetition. A 4/5 requires distinct pressures across the adventure with occasional justified callbacks. Record invalid proposals, model calls, latency, and tokens independently. Use 4/5 without a mechanical regression as the qualitative target. The 50-turn control by itself cannot establish that result.
 
 Track experiment outcomes in the [ledger](chaos-theory/ledger.csv) and the current judgment in [Beliefs](chaos-theory/BELIEFS.md).
+
+## Reproduce a local comparison
+
+With the 9B baseline served by LM Studio on loopback and Docker running, set the original schema and memory settings. Keep the TRX reports in a private workspace. The agenda flag defaults off.
+
+```powershell
+$env:GAE_UNCHARTED_LIVE_ENDPOINT = 'http://127.0.0.1:1235/v1/chat/completions'
+$env:GAE_UNCHARTED_LIVE_MODEL = 'dungeon-speaks-qwen9b'
+$env:GAE_UNCHARTED_LIVE_REASONING = 'none'
+$env:GAE_UNCHARTED_LIVE_TRANSPORT = 'schema'
+$env:GAE_UNCHARTED_LIVE_MEMORY = 'false'
+$env:GAE_UNCHARTED_LIVE_AGENDAS = 'true'
+dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~RunsTwoDiverseLongAdventures --logger 'trx;LogFileName=chaos-agendas.trx'
+```
+
+Set the agenda flag to false for the control. Use `RunsNpcAgendaDevelopmentPanel` with the flag enabled for the agenda screen. To compare longer runs, pass their report paths to `scripts/export-chaos-transcripts.ps1 -Reports` and set `-Destination` to a fresh directory. Share the resulting `transcripts` subdirectory. Keep `review-key.csv` in the parent directory until reviewers have recorded their scores.

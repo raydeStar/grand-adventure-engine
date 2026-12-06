@@ -218,6 +218,9 @@ public sealed class UnchartedDiscordDispatcher(FirstContactStore store, IUnchart
         => $"{scene.Place.Name}\n{scene.Place.Description}\n" +
             $"Nearby: {RenderList(scene.Entities.GroupBy(entity => entity.Name).Select(group => group.Key + (group.First().Hp == 0 ? " (defeated)" : "")))}\n" +
             $"Passages: {RenderList(scene.Passages.Select(edge => edge.Name + (edge.Blocked ? " (closed)" : "")))}" +
+            (scene.Agendas is { Count: > 0 } agendas ? "\n" + string.Join('\n', agendas.Select(agenda => agenda.Stage == "resolved"
+                ? $"Completed · {agenda.Npc} requested activation of {agenda.Fixture}."
+                : $"{(agenda.Stage == "urgent" ? "Urgent" : "Open")} · {agenda.Npc}: {agenda.Goal} Try `activate {agenda.Fixture}`.")) : "") +
             (scene.NearbyPlayers is { Count: > 0 } actors ? $"\nFellow explorers: {RenderList(actors.GroupBy(name => name).Select(group =>
                 group.Count() == 1 ? group.Key : $"{group.Key} ×{group.Count()}"))}" : "") +
             (scene.Rendezvous is { } rendezvous ? $"\nGM rendezvous: {rendezvous.Name}" : "");

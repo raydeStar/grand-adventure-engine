@@ -24,6 +24,73 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
 
     private sealed record AdventureLeg(string Route, string Question, string Investigation, string Observation);
 
+    [UnchartedLiveFact]
+    public async Task RunsNpcAgendaDevelopmentPanel()
+    {
+        string[] paths =
+        [
+            "the flood annex where a keeper watches a valve",
+            "the mailroom with a clerk and a stalled hoist",
+            "the lamp gallery where a steward watches a dim lamp",
+            "the print bay with a press operator and a jammed feeder",
+            "the quiet siding where a guard sits beside a signal"
+        ];
+        using var gm = host.CreateAdminClient();
+        using var player = host.CreateUserClient();
+        FirstContactPanel.EnableWrites(gm, player);
+        var delivered = 0;
+        var modelStart = host.Usage.Samples.Count;
+        for (var index = 0; index < paths.Length; index++)
+        {
+            var campaign = $"agenda-screen-{index}";
+            await PrepareAsync(gm, campaign);
+            var initial = await LookAsync();
+            var command = "go to " + paths[index];
+            var approached = await ActAsync(command);
+            var scene = await LookAsync();
+            if (approached?.Outcome == "blocked" && scene.Entities.FirstOrDefault(entity =>
+                    entity.Kind == "feature" && !entity.Active && entity.Name.StartsWith("Release for ", StringComparison.Ordinal)) is { } release)
+            {
+                await ActAsync("activate " + release.Name);
+                approached = await ActAsync(command);
+                scene = await LookAsync();
+            }
+
+            if (scene.Place.Id != initial.Place.Id && scene.Agendas is [var agenda] &&
+                scene.Entities.Any(entity => entity.Kind == "npc" && entity.Name == agenda.Npc) &&
+                scene.Entities.Any(entity => entity.Kind == "feature" && !entity.Active && entity.Name == agenda.Fixture))
+            {
+                var activated = await ActAsync("activate " + agenda.Fixture);
+                var complete = (await LookAsync()).Agendas is [{ Stage: "resolved" }] && activated?.Outcome == "changed";
+                if (complete)
+                    delivered++;
+                output.WriteLine($"AGENDA {index + 1} {complete} | {scene.Place.Name} | {agenda.Npc} | {agenda.Fixture} | {agenda.Goal}");
+            }
+            else
+            {
+                output.WriteLine($"AGENDA {index + 1} false | {scene.Place.Name} | {approached?.Outcome ?? "rejected"} | " +
+                    $"{string.Join(", ", scene.Entities.Select(entity => $"{entity.Kind}: {entity.Name}"))}");
+            }
+
+            Task<UnchartedScene> LookAsync() => FirstContactPanel.GetAsync<UnchartedScene>(player, $"{campaign}/uncharted/scene");
+
+            async Task<UnchartedResult?> ActAsync(string action)
+            {
+                var observed = await LookAsync();
+                using var response = await player.PostAsJsonAsync(FirstContactPanel.Route($"{campaign}/uncharted/turns"),
+                    new UnchartedTurn(Guid.NewGuid(), observed.Place.Id, observed.Version, action));
+                if (response.IsSuccessStatusCode)
+                    return await response.Content.ReadFromJsonAsync<UnchartedResult>();
+                output.WriteLine($"AGENDA-REJECTION {index + 1} {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+                return null;
+            }
+        }
+
+        output.WriteLine($"AGENDA-GATE {delivered}/{paths.Length}");
+        foreach (var sample in host.Usage.Samples.Skip(modelStart))
+            output.WriteLine("AGENDA-USAGE " + sample);
+    }
+
     private static readonly AdventureLeg[] OfficeAdventure =
     [
         new("the chalk dispatch lane", "who has been waiting for a delivery", "a dispatch satchel with a broken clasp", "the nearest departure marker"),
@@ -137,6 +204,7 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
             var exactReturns = 0;
             var missedReturns = 0;
             var rolls = 0;
+            var resolvedAgendas = 0;
             var journalStart = (await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(player, $"{campaign}/uncharted/journal")).Length;
             foreach (var leg in legs)
             {
@@ -162,7 +230,9 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
                     : $"Ask {interlocutor.Name} about {leg.Question}.");
                 await Send("search", "Search " + leg.Investigation + ".");
                 var next = await Look();
-                var fixture = First(next, entity => entity.Kind is "object" or "feature");
+                var goal = next.Agendas?.FirstOrDefault(agenda => agenda.Stage != "resolved");
+                var fixture = First(next, entity => entity.Kind == "feature" && entity.Name == goal?.Fixture)
+                    ?? First(next, entity => entity.Kind is "object" or "feature");
                 await Send("interact", fixture is null ? "Examine " + leg.Observation + "."
                     : (fixture.Active ? "deactivate " : "activate ") + fixture.Name);
 
@@ -187,7 +257,7 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
             }
 
             var journal = await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(player, $"{campaign}/uncharted/journal");
-            output.WriteLine($"ADVENTURE {label} attempts={attempts} commits={committed} returns={exactReturns} missed_returns={missedReturns} rolls={rolls} journal_start={journalStart} journal_end={journal.Length} wall_ms={clock.ElapsedMilliseconds}");
+            output.WriteLine($"ADVENTURE {label} attempts={attempts} commits={committed} returns={exactReturns} missed_returns={missedReturns} rolls={rolls} agendas={resolvedAgendas} journal_start={journalStart} journal_end={journal.Length} wall_ms={clock.ElapsedMilliseconds}");
             foreach (var sample in host.Usage.Samples.Skip(usageStart))
                 output.WriteLine($"ADVENTURE-USAGE {label} {sample}");
             Assert.Equal(64, attempts);
@@ -213,6 +283,9 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
                 Assert.Equal(result.Version, after.Version);
                 committed++;
                 rolls += result.Rolls?.Count ?? 0;
+                if (after.Place.Id == before.Place.Id && after.Agendas is { } agendas && before.Agendas is { } prior)
+                    resolvedAgendas += agendas.Count(agenda => agenda.Stage == "resolved" && prior.Any(earlier =>
+                        earlier.Npc == agenda.Npc && earlier.Fixture == agenda.Fixture && earlier.Stage != "resolved"));
                 output.WriteLine($"ADVENTURE-TURN {label} {attempts:D2} | {beat} | {before.Place.Name} | {text} | {result.Outcome} | {result.Message}");
                 if (before.Place.Id != after.Place.Id || !before.Entities.SequenceEqual(after.Entities))
                     output.WriteLine($"ADVENTURE-SCENE {label} {attempts:D2} | {after.Place.Name} | {after.Place.Description} | " +
@@ -377,7 +450,8 @@ public sealed class UnchartedLiveFixture : GaeWebApplicationFactory
             ["FirstContact:Model:Name"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_MODEL"),
             ["FirstContact:Model:ReasoningEffort"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_REASONING"),
             ["FirstContact:Uncharted:ProposalTransport"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_TRANSPORT"),
-            ["FirstContact:Uncharted:NarrativeMemory"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_MEMORY") ?? "true"
+            ["FirstContact:Uncharted:NarrativeMemory"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_MEMORY") ?? "true",
+            ["FirstContact:Uncharted:Agendas"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_AGENDAS") ?? "false"
         }));
         builder.ConfigureLogging(logging => logging.AddProvider(Usage));
         builder.ConfigureServices(services =>

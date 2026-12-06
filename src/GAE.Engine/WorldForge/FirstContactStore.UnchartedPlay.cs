@@ -95,8 +95,9 @@ public sealed partial class FirstContactStore
             var facts = (await GmFactsAsync(c, null, campaign, ct)).Where(fact => !canon.Any(entry =>
                 WorldKey(entry.Subject) == WorldKey(fact.Subject) && WorldKey(entry.Predicate) == WorldKey(fact.Predicate) &&
                 WorldKey(entry.Value) != WorldKey(fact.Value))).ToArray();
+            var modelScene = uncharted.AgendasEnabled ? await AttachAgendasAsync(c, campaign, scene.Scene, ct) : scene.Scene;
             var input = new UnchartedInput(intent.Kind.ToString().ToLowerInvariant(), intent.Target, state.Voice, profile,
-                scene.Scene, landmarks, context.Select(entry => new ContactChoice(entry.Id,
+                modelScene, landmarks, context.Select(entry => new ContactChoice(entry.Id,
                     $"{entry.Subject} {entry.Predicate} {entry.Value}")).ToArray(), facts,
                 await UnchartedTimelineAsync(c, campaign, ct), intent.AllowedOutcomes,
                 await EstablishedPlaceNamesAsync(c, campaign, scene.Current.Owner, ct),
@@ -106,7 +107,6 @@ public sealed partial class FirstContactStore
             ValidateWorldProposal(draft, intent, canon, scene.Current.Place.Name);
             if (dialogue && draft.Entities.Count != 0)
                 throw new FirstContactException(502, "A conversation cannot introduce additional entities.");
-            proposed = new WorldProposal(state.Epoch, draft, context);
             await db.Database.OpenConnectionAsync(ct);
             var proposedNames = draft.Entities.Select(entity => entity.Name).Append(draft.Name)
                 .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -116,6 +116,7 @@ public sealed partial class FirstContactStore
                     new EvidenceQuery(Names: proposedNames));
                 ValidateWorldProposal(draft, intent, namedEvidence.ToArray(), scene.Current.Place.Name);
             }
+            proposed = new WorldProposal(state.Epoch, draft, context);
         }
 
         await using var tx = await c.BeginTransactionAsync(ct);
@@ -167,6 +168,7 @@ public sealed partial class FirstContactStore
         else
             effect = ObserveWorld(current, intent);
 
+        effect = await AdvanceAgendasAsync(c, tx, campaign, current, intent, effect, ct);
         var after = await UnchartedSnapshotAsync(c, tx, campaign, actor, ct);
         var achievement = await AwardForTurnAsync(c, tx, campaign, actor, member, current, after, effect,
             appliedProposal ? proposed?.Draft.Note?.Concept : null, ct);
@@ -329,6 +331,7 @@ public sealed partial class FirstContactStore
                     draft.Description, "generated", proposal.Context.Select(entry => entry.Citation).Distinct().ToArray());
                 await InsertPlaceAsync(c, tx, campaign, place, current.Current.Owner, ct);
                 await AddWorldEntitiesAsync(c, tx, campaign, place.Id, draft.Entities, ct);
+                await InsertAgendaAsync(c, tx, campaign, place.Id, draft.Entities, draft.Agenda, ct);
             }
 
             var passage = intent.Target;
@@ -361,6 +364,7 @@ public sealed partial class FirstContactStore
             if (arrivals.Length > 0)
             {
                 await AddWorldEntitiesAsync(c, tx, campaign, origin.Id, arrivals, ct);
+                await InsertAgendaAsync(c, tx, campaign, origin.Id, arrivals, draft.Agenda, ct);
                 await BumpPlaceAsync(c, tx, campaign, origin.Id, ct);
             }
         }

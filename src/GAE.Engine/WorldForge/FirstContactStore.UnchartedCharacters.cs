@@ -45,6 +45,25 @@ public sealed partial class FirstContactStore
             ct, campaign, actor);
     }
 
+    /// <summary>Lists starting rules available for GM review and reads the campaign's current pin.</summary>
+    public async Task<UnchartedRulesetSelection> GetRpgRulesetSelectionAsync(string campaign, CancellationToken ct)
+    {
+        await using var db = await OpenAsync(ct);
+        var connection = Connection(db);
+        await RequireCampaignAsync(connection, campaign, ct);
+        var existing = await ReadRpgRulesAsync(connection, null, campaign, ct);
+        var locked = await StartedCharactersAsync(connection, null, campaign, ct);
+        var worlds = await db.Worlds.AsNoTracking().Where(world => world.IsActive).OrderBy(world => world.Name).ThenBy(world => world.Id)
+            .Select(world => new { world.Id, world.Name, world.Rules }).ToListAsync(ct);
+        var choices = worlds.Select(world =>
+        {
+            var characterCreation = locked && existing is not null && world.Id == existing.World
+                ? existing.Rules.CharacterCreation : world.Rules.CharacterCreation;
+            return new UnchartedRulesetChoice(world.Id, world.Name, characterCreation.StartingGold, characterCreation.StartingItems);
+        }).ToArray();
+        return new UnchartedRulesetSelection(existing?.World ?? WorldDefaults.DefaultWorldId, existing?.Revision, locked, choices);
+    }
+
     /// <summary>Pins an existing world's rules and item catalog before characters begin play.</summary>
     public async Task<UnchartedRulesetBinding> BindRpgRulesetAsync(string campaign, string worldId, CancellationToken ct)
     {
@@ -61,14 +80,18 @@ public sealed partial class FirstContactStore
         var existing = await ReadRpgRulesAsync(connection, tx, campaign, ct);
         if (existing?.Revision == snapshot.Revision)
             return new UnchartedRulesetBinding(existing.World, existing.Revision);
-        if (await SingleAsync(connection, tx, "SELECT player_id FROM uc_character WHERE campaign=$1 LIMIT 1",
-                r => r.GetString(0), ct, campaign) is not null)
+        if (await StartedCharactersAsync(connection, tx, campaign, ct))
             throw Conflict("Characters have already started on this rules revision.");
         await SaveRpgRulesAsync(connection, tx, campaign, snapshot, ct);
         await AdvanceCanonAsync(connection, tx, campaign, ct);
         await tx.CommitAsync(ct);
         return new UnchartedRulesetBinding(snapshot.World, snapshot.Revision);
     }
+
+    private static async Task<bool> StartedCharactersAsync(NpgsqlConnection c, NpgsqlTransaction? tx,
+        string campaign, CancellationToken ct) =>
+        await SingleAsync(c, tx, "SELECT player_id FROM uc_character WHERE campaign=$1 LIMIT 1",
+            reader => reader.GetString(0), ct, campaign) is not null;
 
     private RpgRules BuildRpgRules(string worldId, GameRulesConfig configuration)
     {

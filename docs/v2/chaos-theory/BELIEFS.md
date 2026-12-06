@@ -6,8 +6,8 @@
 
 **Headroom** — The unchanged control reached 50/50 twice and averaged 49.2. Conventional paired sample sizes cannot establish a small improvement at that ceiling. The recorded narrative baseline was 2/5 for repetition.
 
-**Current evidence** — One pacing candidate supplied distinct directions, but only two of five visible outcomes took up the intended pressure. It missed the behavior gate and was removed. The local 27B reference passed five of six short checks and repeated many of the 9B model's story devices. The earlier narrative memory result left the reported repetition rating at 2/5.
+**Current evidence** — The pacing candidate changed two of five visible outcomes and was removed. The larger local model passed five of six short checks and recycled many of the smaller model's story devices. The agendas persisted and resolved as intended, but the long run committed 105 of 128 turns versus 112 for the control and repeated familiar objects and pressures. Separate prose improved acceptance to 126 of 128, but contradicted the setting and described an action the player never took.
 
 **Decision gate** — Compare the three requested mechanisms in order. A repeated feature that fails to change observed pressure in four of five sampled turns warrants a stronger delivery or a recorded rejection before a larger creative run. Preserve the best measured configuration.
 
-**Next action** — Test a committed thread and NPC agenda that changes a player's available choices, and use the fixed adventures for quality comparisons once a candidate clears its behavior gate.
+**Next action** — Test whether NPC dialogue can select from visible lore and locally established facts without creating a world mutation. Keep the committed proposal path for exploration. Test scene variety independently because mechanical validity is only one gate.

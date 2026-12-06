@@ -63,6 +63,11 @@ test.describe('Uncharted Territory', () => {
         sourceId: 'department', text, format: 'markdown', visibility: 'public', expectedRevision: 0
       } })).ok()).toBeTruthy();
       expect((await page.request.put(root + campaign + '/sources/department/publish/1', { headers: header })).ok()).toBeTruthy();
+      await page.goto('/uncharted.html');
+      await page.getByText('GM controls', { exact: true }).click();
+      await expect(page.getByLabel('Starting rules')).toHaveValue(/.+/);
+      await page.getByRole('button', { name: 'Pin rules for this campaign' }).click();
+      await expect(page.locator('#ruleset-preview')).toContainText('Pinned revision');
       await Promise.all([signIn(first, players[0], secret), signIn(second, players[1], secret)]);
       const starts = await Promise.all([preview(first, 'random'), preview(second, 'high-chaos')]);
       expect(starts[0]).not.toBe(starts[1]);

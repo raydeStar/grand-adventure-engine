@@ -33,7 +33,8 @@ public sealed partial class FirstContactStore
             WHERE g.campaign=$1 AND p.owner=''
             """, r => new UnchartedLandmark(r.GetString(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3)),
             ct, campaign);
-        return snapshot.Scene with { NearbyPlayers = nearby, Rendezvous = checkpoint };
+        var scene = uncharted.AgendasEnabled ? await AttachAgendasAsync(c, campaign, snapshot.Scene, ct) : snapshot.Scene;
+        return scene with { NearbyPlayers = nearby, Rendezvous = checkpoint };
     }
 
     /// <inheritdoc />

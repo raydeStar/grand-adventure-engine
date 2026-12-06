@@ -1,4 +1,5 @@
 using GAE.Core.Models;
+using System.Text.Json.Serialization;
 
 namespace GAE.Engine.WorldForge;
 
@@ -25,7 +26,14 @@ public sealed record UnchartedPassage(string Name, string Access, bool Blocked, 
 public sealed record UnchartedScene(
     UnchartedPlace Place, int Version, IReadOnlyList<UnchartedEntity> Entities,
     IReadOnlyList<UnchartedPassage> Passages, IReadOnlyList<string> RecentEvents,
-    IReadOnlyList<string>? NearbyPlayers = null, UnchartedLandmark? Rendezvous = null);
+    IReadOnlyList<string>? NearbyPlayers = null, UnchartedLandmark? Rendezvous = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<UnchartedAgenda>? Agendas = null);
+
+/// <summary>Shows a resident's outstanding or fulfilled objective and the local object that matters to it.</summary>
+public sealed record UnchartedAgenda(string Npc, string Fixture, string Goal, string Stage);
+
+/// <summary>Proposes an objective that can be carried out with entities in the same generated encounter.</summary>
+public sealed record UnchartedAgendaDraft(string Npc, string Fixture, string Goal);
 
 /// <summary>Binds a turn to an actor-supplied receipt ID and the scene the actor observed.</summary>
 public sealed record UnchartedTurn(Guid ActionId, string SceneId, int ExpectedVersion, string Text);
@@ -67,6 +75,12 @@ public sealed record UnchartedDossier(UnchartedGmControl Control, IReadOnlyList<
 /// <summary>Identifies the immutable rules and item-template snapshot selected for play.</summary>
 public sealed record UnchartedRulesetBinding(string WorldId, string Revision);
 
+/// <summary>Summarizes an active rules option for the GM's pre-launch review.</summary>
+public sealed record UnchartedRulesetChoice(string WorldId, string Name, int StartingGold, IReadOnlyList<string> StartingItems);
+
+/// <summary>Shows the pinned revision and whether a campaign can still change its world rules.</summary>
+public sealed record UnchartedRulesetSelection(string WorldId, string? Revision, bool Locked, IReadOnlyList<UnchartedRulesetChoice> Choices);
+
 /// <summary>Shows committed history visible to the requesting explorer.</summary>
 public sealed record UnchartedJournalEntry(DateTimeOffset At, string Place, string Event);
 
@@ -90,7 +104,8 @@ public sealed record UnchartedEntityDraft(string Kind, string Name, string Descr
 /// <summary>An untrusted proposal for one bounded expansion or a local consequence.</summary>
 public sealed record UnchartedProposal(
     string Outcome, string Name, string Description, string Access, string ExistingPlaceId,
-    IReadOnlyList<UnchartedEntityDraft> Entities, UnchartedNarrativeNote? Note = null);
+    IReadOnlyList<UnchartedEntityDraft> Entities, UnchartedNarrativeNote? Note = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedAgendaDraft? Agenda = null);
 
 /// <summary>Requests a new private preview or a revision without modifying campaign state.</summary>
 public sealed record UnchartedOriginRequest(Guid RequestId, int ExpectedRevision, string Mode, string Description);
@@ -119,6 +134,9 @@ public sealed record UnchartedOriginStatus(UnchartedOrigin? Origin, bool CanPrev
 /// <summary>Proposes fictional world changes without receiving database credentials or mutation tools.</summary>
 public interface IUnchartedModel
 {
+    /// <summary>Enables the optional agenda contract for a campaign deployment.</summary>
+    bool AgendasEnabled => false;
+
     /// <summary>Proposes one consequence for an action using the supplied scene and eligible setting evidence.</summary>
     Task<UnchartedProposal> ProposeAsync(UnchartedInput input, CancellationToken ct);
 
