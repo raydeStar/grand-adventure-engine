@@ -31,6 +31,9 @@ public sealed record ContactSceneInput(
 /// <summary>Pairs an eligible evidence ID with a readable fact.</summary>
 public sealed record ContactChoice(string Id, string Text);
 
+/// <summary>Identifies a generated resident for a campaign's knowledge grants.</summary>
+public sealed record ContactKnowledgeNpc(string Id, string Name, string Place, string? Owner);
+
 /// <summary>Constrains the model to choosing reviewed evidence and an allowed atmosphere.</summary>
 public sealed record ContactSceneDraft(string Npc, string Object, string Detail, string Atmosphere);
 

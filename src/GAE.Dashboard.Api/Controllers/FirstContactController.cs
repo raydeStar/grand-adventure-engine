@@ -69,6 +69,13 @@ public sealed class FirstContactController(FirstContactStore store, IDashboardAu
         return NoContent();
     }
 
+    /// <summary>Finds generated residents that a GM may select for a knowledge grant.</summary>
+    [HttpGet("{campaign}/knowledge-npcs")]
+    [Authorize(Policy = DashboardPolicies.AdminAccess)]
+    public async Task<IActionResult> KnowledgeNpcs(string campaign, [FromQuery] string? query, CancellationToken ct)
+        => Ok(await store.FindKnowledgeNpcsAsync(campaign, query,
+            config.GetValue<bool>("FirstContact:Uncharted:Enabled"), ct));
+
     /// <summary>Grants or revokes a restricted source for a player or NPC.</summary>
     [HttpPut("{campaign}/sources/{source}/grant")]
     [Authorize(Policy = DashboardPolicies.AdminAccess)]

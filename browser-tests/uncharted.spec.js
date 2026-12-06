@@ -7,8 +7,6 @@ const players = ['expedition-one', 'expedition-two'];
 const secret = process.env.GAE_FIRST_CONTACT_BROWSER_PLAYER_PASSWORD;
 const baseURL = process.env.PLAYWRIGHT_BASE_URL;
 const scripted = process.env.GAE_UNCHARTED_BROWSER_SCRIPTED === 'true';
-const root = '/api/first-contact/';
-const header = { 'X-GAE-Request': 'first-contact' };
 
 test.describe('Uncharted Territory', () => {
   test.skip(process.env.GAE_UNCHARTED_BROWSER !== 'true', 'Use the disposable Uncharted demo launcher.');
@@ -41,6 +39,18 @@ test.describe('Uncharted Territory', () => {
     return page.locator('#place').textContent();
   }
 
+  async function publishSource(page, id, access, text) {
+    const source = page.locator('#import');
+    await source.getByLabel('Source ID').fill(id);
+    await source.getByLabel('Access').selectOption(access);
+    await source.getByLabel('Source text').fill(text);
+    await source.getByRole('button', { name: 'Compile draft' }).click();
+    await expect(page.getByRole('status')).toContainText('Draft compiled.');
+    const revision = page.locator('#sources li').filter({ hasText: id });
+    await revision.getByRole('button', { name: 'Publish reviewed revision' }).click();
+    await expect(revision).toContainText('Published');
+  }
+
   test('plays and shares an uncharted scene', async ({ browser, page }) => {
     const contexts = await Promise.all(players.map(() => browser.newContext({ baseURL })));
     try {
@@ -51,26 +61,59 @@ test.describe('Uncharted Territory', () => {
         expect(registered.ok()).toBeTruthy();
       }
       await signIn(page, process.env.GAE_DASHBOARD_ADMIN_USERNAME, process.env.GAE_DASHBOARD_ADMIN_PASSWORD);
-      const created = await page.request.post(root + 'campaigns', { headers: header, data: {
-        id: campaign, name: 'Department of Downward Mobility', voice: 'Dry corporate absurdism'
-      } });
-      expect(created.ok()).toBeTruthy();
-      for (const actor of players)
-        expect((await page.request.put(root + campaign + '/members/' + actor, { headers: header })).ok()).toBeTruthy();
+      await page.getByRole('link', { name: 'First Contact' }).click();
+      await page.getByText('Manage campaign', { exact: true }).click();
+      const create = page.locator('#create');
+      await create.getByLabel('ID', { exact: true }).fill(campaign);
+      await create.getByLabel('Name', { exact: true }).fill('Department of Downward Mobility');
+      await create.getByLabel('Narrator voice').fill('Dry corporate absurdism');
+      await create.getByRole('button', { name: 'Create', exact: true }).click();
+      await expect(page.getByRole('combobox', { name: 'Campaign' })).toHaveValue(campaign);
+      for (const actor of players) {
+        const enrol = page.getByRole('button', { name: 'Enrol player' });
+        await page.getByLabel('Dashboard username').fill(actor);
+        await enrol.click();
+        await expect(enrol).toBeEnabled();
+        await expect(page.getByRole('status')).toHaveText('Player enrolled.');
+      }
       const text = readFileSync(join(__dirname, '..', 'tests', 'GAE.Integration.Tests', 'Fixtures', 'Uncharted',
         'department-of-downward-mobility.md'), 'utf8');
-      expect((await page.request.post(root + campaign + '/sources', { headers: header, data: {
-        sourceId: 'department', text, format: 'markdown', visibility: 'public', expectedRevision: 0
-      } })).ok()).toBeTruthy();
-      expect((await page.request.put(root + campaign + '/sources/department/publish/1', { headers: header })).ok()).toBeTruthy();
-      await page.goto('/uncharted.html');
+      await publishSource(page, 'department', 'public', text);
+      await page.getByRole('link', { name: 'Uncharted Territory' }).click();
       await page.getByText('GM controls', { exact: true }).click();
+      await expect(page.getByLabel('Player agency')).toHaveValue(/.+/);
+      await page.getByLabel('Humor').fill('Give exhausted clerks a dry wit and let quiet exchanges stay quiet.');
+      await page.getByRole('button', { name: 'Save personality' }).click();
+      await expect(page.getByRole('status')).toHaveText('Personality saved for future discoveries.');
       await expect(page.getByLabel('Starting rules')).toHaveValue(/.+/);
       await page.getByRole('button', { name: 'Pin rules for this campaign' }).click();
       await expect(page.locator('#ruleset-preview')).toContainText('Pinned revision');
       await Promise.all([signIn(first, players[0], secret), signIn(second, players[1], secret)]);
       const starts = await Promise.all([preview(first, 'random'), preview(second, 'high-chaos')]);
       expect(starts[0]).not.toBe(starts[1]);
+      if (scripted) {
+        await page.getByRole('link', { name: 'First Contact' }).click();
+        await page.getByText('Manage campaign', { exact: true }).click();
+        await publishSource(page, 'night-docket', 'restricted', 'The night docket waits under a blue lamp.');
+        const grant = page.locator('#grant');
+        await grant.getByLabel('Source ID').fill('night-docket');
+        await grant.getByLabel('Reader type').selectOption('npc');
+        await grant.getByLabel('NPC name or location').fill('Temporary Stamp');
+        await grant.getByRole('button', { name: 'Find NPCs' }).click();
+        const picker = grant.getByRole('combobox', { name: 'NPC', exact: true });
+        const matches = picker.locator('option').filter({ hasText: 'Temporary Stamp' });
+        await expect(matches).toHaveCount(2);
+        const chosen = matches.filter({ hasText: players[0] });
+        await expect(chosen).toContainText(starts[0]);
+        const npcId = await chosen.getAttribute('value');
+        await picker.selectOption(npcId);
+        const saving = page.waitForResponse(response => response.url().endsWith('/sources/night-docket/grant'));
+        await grant.getByRole('button', { name: 'Save access' }).click();
+        const saved = await saving;
+        expect(saved.ok()).toBeTruthy();
+        expect(saved.request().postDataJSON()).toEqual({ kind: 'npc', subject: npcId, granted: true });
+        await expect(page.getByRole('status')).toHaveText('Knowledge access saved.');
+      }
       await Promise.all([send(first, 'go expedition trail'), send(second, 'go expedition trail')]);
       const explored = await send(first, 'Follow the ventilation shaft.');
       if (explored.outcome === 'blocked') {

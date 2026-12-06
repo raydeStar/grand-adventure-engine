@@ -6,7 +6,7 @@
   const emptySearch = () => ({ query: '', source: '', mode: 'lexical', skip: 0 });
   const state = {
     campaign: '', admin: false, library: false, location: null, sources: [],
-    search: emptySearch(), searchRequest: 0, campaignView: 0, jobs: [], jobsRequest: 0, jobsTimer: null
+    search: emptySearch(), searchRequest: 0, campaignView: 0, npcRequest: 0, jobs: [], jobsRequest: 0, jobsTimer: null
   };
   const path = value => encodeURIComponent(value);
   const current = suffix => '/' + path(state.campaign) + suffix;
@@ -394,6 +394,33 @@
     input.value = point;
   }
 
+  // Display names may repeat, so grant to the ID selected from this campaign's residents.
+  function showGrantRecipient() {
+    const form = $('grant');
+    const npc = form.elements.kind.value === 'npc';
+    $('grant-player').hidden = form.elements.subject.disabled = npc;
+    $('grant-npc').hidden = $('grant-npc').disabled = !npc;
+    ++state.npcRequest;
+    form.elements.npc.replaceChildren(new Option('Choose an NPC', ''));
+  }
+
+  async function findKnowledgeNpcs() {
+    const form = $('grant');
+    const requestId = ++state.npcRequest;
+    form.elements.npc.replaceChildren(new Option('Finding NPCs…', ''));
+    try {
+      const residents = await request(current('/knowledge-npcs?query=' + path(form.elements.npcQuery.value.trim())));
+      if (requestId !== state.npcRequest) return;
+      const choices = residents.map(npc => new Option(
+        npc.name + ' · ' + npc.place + (npc.owner ? ' · ' + npc.owner + '’s introduction' : ''), npc.id));
+      form.elements.npc.replaceChildren(new Option(choices.length ? 'Choose an NPC' : 'No matching NPCs', ''), ...choices);
+    } catch (error) {
+      if (requestId !== state.npcRequest) return;
+      form.elements.npc.replaceChildren(new Option('NPC search unavailable', ''));
+      report(error);
+    }
+  }
+
   async function activateCampaign(id) {
     const view = ++state.campaignView;
     ++state.searchRequest;
@@ -406,6 +433,8 @@
     $('play').hidden = $('knowledge').hidden = $('manage').hidden = !id;
     renderLocation(null);
     $('search').reset();
+    $('grant').reset();
+    showGrantRecipient();
     $('no-entries').hidden = $('entry-pages').hidden = $('no-jobs').hidden = true;
     $('entries').replaceChildren();
     $('places').replaceChildren();
@@ -496,10 +525,16 @@
     if (view === state.campaignView) status('Source release point saved.');
   });
   onForm('grant', async data => {
+    const view = state.campaignView;
     await request(current('/sources/' + path(data.source) + '/grant'), 'PUT',
-      { kind: data.kind, subject: data.subject, granted: data.granted === 'true' });
-    status('Knowledge access saved.');
+      { kind: data.kind, subject: data.kind === 'npc' ? data.npc : data.subject, granted: data.granted === 'true' });
+    if (view === state.campaignView) status('Knowledge access saved.');
   });
+  $('grant').elements.kind.addEventListener('change', () => {
+    showGrantRecipient();
+    if ($('grant').elements.kind.value === 'npc') void findKnowledgeNpcs();
+  });
+  $('find-knowledge-npc').addEventListener('click', () => void findKnowledgeNpcs());
   $('look').addEventListener('click', () => look().catch(report));
   $('previous-entries').addEventListener('click', () => loadEntries({ ...state.search, skip: state.search.skip - pageSize }).catch(report));
   $('next-entries').addEventListener('click', () => loadEntries({ ...state.search, skip: state.search.skip + pageSize }).catch(report));

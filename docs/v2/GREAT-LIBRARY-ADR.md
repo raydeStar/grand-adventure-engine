@@ -14,6 +14,8 @@ Each claim keeps the exact source quote, its UTF-16 offset and length, and the S
 
 Campaign membership, source visibility, character and NPC grants, source revision, and the campaign release point limit which rows enter the ranking query. The SQL query can compare PostgreSQL's simple term ranker with a stemmed full-text ranker over the same eligibility rules. An independently configured source priority applies to setting claims and to mechanical candidates. Shared scene generation uses reviewed setting evidence that all eligible participants may see. The model receives bounded evidence, and the First Contact scene proposal can only select server-provided evidence IDs.
 
+The GM's grant picker searches generated residents within the selected campaign and shows the location and owner of each private introduction. The grant request uses the resident's existing ID, so two residents with the same display name keep separate knowledge. Player and NPC permissions are still applied together when a conversation requests restricted evidence.
+
 ## Remote sources are bounded by deployment policy
 
 PDF, EPUB, and HTML parsing runs inside the existing process. Wiki requests use an explicit HTTPS host allowlist and public IPv4 connections pinned to validated DNS responses, with TLS host validation, no redirects, and no cookies. The reader enforces same-host article traversal, crawl rules, and configured page, byte, and time budgets. Operators can import authorized exports when the remote source does not fit the crawl policy.

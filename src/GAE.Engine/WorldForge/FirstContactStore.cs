@@ -157,11 +157,39 @@ public sealed partial class FirstContactStore(
         await tx.CommitAsync(ct);
     }
 
+    /// <summary>Finds known campaign residents by name or place for the GM's knowledge grant picker.</summary>
+    public async Task<IReadOnlyList<ContactKnowledgeNpc>> FindKnowledgeNpcsAsync(
+        string campaign, string? query, bool includeUncharted, CancellationToken ct)
+    {
+        if (query?.Length > 100)
+            throw Bad("Search for an NPC using at most 100 characters.");
+        await using var db = await OpenAsync(ct);
+        var connection = Connection(db);
+        await RequireCampaignAsync(connection, campaign, ct);
+        return await ReadAsync(connection, null, """
+            WITH residents AS (
+                SELECT scene->>'npcId' AS id, scene->>'npc' AS name, scene->>'name' AS place, NULL::text AS owner
+                FROM fc_location WHERE campaign=$1
+                UNION ALL
+                SELECT e.id,e.shape->>'name',p.shape->>'name',NULLIF(p.owner,'')
+                FROM uc_entity e JOIN uc_place p ON (p.campaign,p.id)=(e.campaign,e.place)
+                WHERE $3 AND e.campaign=$1 AND e.shape->>'kind'='npc'
+            ), matches AS (
+                SELECT DISTINCT ON (id) id,name,place,owner
+                FROM residents
+                WHERE ($2='' OR strpos(lower(name),$2)>0 OR strpos(lower(place),$2)>0)
+                ORDER BY id,place,owner NULLS FIRST
+            )
+            SELECT id,name,place,owner FROM matches ORDER BY name,place,owner NULLS FIRST,id LIMIT 50
+            """, reader => new ContactKnowledgeNpc(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3)), ct, campaign, Normalize(query ?? ""), includeUncharted);
+    }
+
     /// <summary>Grants or revokes one restricted source for a known campaign player or generated NPC.</summary>
     public async Task GrantAsync(string campaign, string source, string kind, string subject, bool granted, CancellationToken ct)
     {
         if (kind is not ("player" or "npc") || !Fits(subject, 100))
-            throw Bad("Choose a player or NPC and supply their name.");
+            throw Bad("Choose a player username or a generated NPC.");
         await using var db = await OpenAsync(ct);
         var connection = Connection(db);
         await using var tx = await connection.BeginTransactionAsync(ct);

@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>First Contact | Grand Adventure Engine</title>
-  <link rel="stylesheet" href="css/first-contact.css?v=2">
-  <script src="js/first-contact.js?v=3" defer></script>
+  <link rel="stylesheet" href="css/first-contact.css?v=3">
+  <script src="js/first-contact.js?v=4" defer></script>
 </head>
 <body>
   <header>
@@ -99,7 +99,13 @@
           <h2>Restricted knowledge</h2>
           <label>Source ID <input name="source" required maxlength="64"></label>
           <label>Reader type <select name="kind"><option value="player">Player</option><option value="npc">NPC</option></select></label>
-          <label>Username or NPC name <input name="subject" required maxlength="100"></label>
+          <label id="grant-player">Player username <input name="subject" required maxlength="100"></label>
+          <fieldset id="grant-npc" hidden disabled>
+            <legend>Generated NPC</legend>
+            <label>NPC name or location <input name="npcQuery" type="search" maxlength="100"></label>
+            <button type="button" id="find-knowledge-npc">Find NPCs</button>
+            <label>NPC <select name="npc" required><option value="">Choose an NPC</option></select></label>
+          </fieldset>
           <label>Access <select name="granted"><option value="true">Grant</option><option value="false">Revoke</option></select></label>
           <button>Save access</button>
         </form>

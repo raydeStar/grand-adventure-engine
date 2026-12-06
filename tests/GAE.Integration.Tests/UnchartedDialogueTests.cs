@@ -24,6 +24,16 @@ public sealed class UnchartedDialogueTests(UnchartedDialogueFixture host) : ICla
         using var arrive = await SendAsync(other, campaign, await SceneAsync(other, campaign), "go regulator workshop");
         arrive.EnsureSuccessStatusCode();
         var npc = Assert.Single(before.Entities, entity => entity.Kind == "npc");
+        var selectedNpc = Assert.Single(await FirstContactPanel.GetAsync<ContactKnowledgeNpc[]>(admin,
+            $"{campaign}/knowledge-npcs?query=workshop"));
+        Assert.Equal(new ContactKnowledgeNpc(npc.Id, npc.Name, before.Place.Name, null), selectedNpc);
+        using var playerSearch = await player.GetAsync(FirstContactPanel.Route($"{campaign}/knowledge-npcs?query=workshop"));
+        Assert.Equal(HttpStatusCode.Forbidden, playerSearch.StatusCode);
+        using var emptyCampaign = await admin.PostAsJsonAsync(FirstContactPanel.Route("campaigns"),
+            new ContactCampaign("other-dialogue-scope", "Another workshop", "Quiet"));
+        emptyCampaign.EnsureSuccessStatusCode();
+        Assert.Empty(await FirstContactPanel.GetAsync<ContactKnowledgeNpc[]>(admin,
+            "other-dialogue-scope/knowledge-npcs?query=workshop"));
         host.Explorer.DialogueSelector = (input, _) => Task.FromResult(ChooseRegisterCode(input));
 
         var unknown = await ReadReplyAsync(player, campaign, before, npc);
@@ -31,7 +41,7 @@ public sealed class UnchartedDialogueTests(UnchartedDialogueFixture host) : ICla
         Assert.DoesNotContain("papergull", unknown.Message);
         await GrantAsync(admin, campaign, "player", "user", granted: true);
         Assert.DoesNotContain("papergull", (await ReadReplyAsync(player, campaign, before, npc)).Message);
-        await GrantAsync(admin, campaign, "npc", npc.Id, granted: true);
+        await GrantAsync(admin, campaign, "npc", selectedNpc.Id, granted: true);
 
         var answer = await ReadReplyAsync(player, campaign, before, npc);
         Assert.True(answer.Check?.Success);

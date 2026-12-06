@@ -37,5 +37,7 @@ li small { display: block; color: #bbd1bf; }
 .library-editor input[type="text"] { width: min(23rem, 65vw); }
 .library-editor input[type="number"] { width: 7rem; }
 #library-file input { max-width: 75vw; }
+#grant-npc { min-inline-size: 0; }
+#grant-npc select { inline-size: min(30rem, 70vw); }
 #status { min-height: 1.5em; }
 #status[data-error="true"] { color: #ffc3b0; }
