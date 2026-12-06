@@ -10,14 +10,15 @@ public sealed partial class FirstContactStore
     private enum WorldIntentKind
     {
         Look, Inspect, Travel, Climb, Follow, Investigate, Search, Negotiate, Activate, Deactivate,
-        Attack, Equip, Unequip, Use, Flee, Recover, Advantage, Free
+        Attack, Equip, Unequip, Use, Flee, Recover, Advantage, Free, Observe, Inquire
     }
     private sealed record WorldIntent(WorldIntentKind Kind, string Target, string? Dialogue = null)
     {
         public string Key => TargetKey(Target);
         public string Probe => $"{Kind}:{Key}";
         public bool Expands => Kind is WorldIntentKind.Travel or WorldIntentKind.Climb or WorldIntentKind.Follow
-            or WorldIntentKind.Investigate or WorldIntentKind.Search or WorldIntentKind.Free;
+            or WorldIntentKind.Investigate or WorldIntentKind.Search or WorldIntentKind.Free
+            or WorldIntentKind.Observe or WorldIntentKind.Inquire;
         public string[] AllowedOutcomes => Kind switch
         {
             WorldIntentKind.Travel or WorldIntentKind.Climb or WorldIntentKind.Follow
@@ -27,6 +28,7 @@ public sealed partial class FirstContactStore
             WorldIntentKind.Investigate or WorldIntentKind.Free
                 => ["region", "location", "sublocation", "connection", "encounter", "obstacle", "nothing"],
             WorldIntentKind.Negotiate when Dialogue is not null => ["encounter"],
+            WorldIntentKind.Observe => ["observed"],
             _ => ["encounter", "obstacle", "nothing"]
         };
     }
@@ -70,14 +72,16 @@ public sealed partial class FirstContactStore
         if (prior is not null)
             return Replay(prior, turn);
         await RequireUnchartedRunningAsync(c, null, campaign, actor, ct);
-        var intent = ParseWorldIntent(turn.Text);
+        var localExploration = uncharted.LocalExplorationEnabled;
+        var intent = ParseWorldIntent(turn.Text, localExploration);
         var scene = await UnchartedSnapshotAsync(c, null, campaign, actor, ct);
         var edge = MatchEdge(scene, intent);
         RequireObserved(turn, scene, edge is not null);
 
         WorldProposal? proposed = null;
         GroundedReply? groundedReply = null;
-        var wasProbed = intent.Expands && edge is null
+        var observation = intent.Kind == WorldIntentKind.Observe;
+        var wasProbed = intent.Expands && edge is null && !observation
             ? await ReadProbeAsync(c, null, campaign, scene.Current.Place.Id, intent.Probe, ct)
             : null;
         var speaker = intent.Dialogue is not null && MatchEntity(scene, intent) is { Kind: "npc" } npc ? npc : null;
@@ -115,6 +119,10 @@ public sealed partial class FirstContactStore
                 await db.Database.CloseConnectionAsync();
                 var draft = await uncharted.ProposeAsync(input, ct);
                 ValidateWorldProposal(draft, intent, canon, scene.Current.Place.Name);
+                var localAction = localExploration && intent.Kind is WorldIntentKind.Observe or WorldIntentKind.Inquire or WorldIntentKind.Search;
+                if (localAction &&
+                    (draft.Access != "open" || draft.Entities.Count > (observation ? 0 : 1)))
+                    throw new FirstContactException(502, "The result exceeds the scope of this local action.");
                 if (dialogue && draft.Entities.Count != 0)
                     throw new FirstContactException(502, "A conversation cannot introduce additional entities.");
                 await db.Database.OpenConnectionAsync(ct);
@@ -139,7 +147,7 @@ public sealed partial class FirstContactStore
         await RequireUnchartedRunningAsync(c, tx, campaign, actor, ct);
         var current = await UnchartedSnapshotAsync(c, tx, campaign, actor, ct);
         edge = MatchEdge(current, intent);
-        var probe = await ReadProbeAsync(c, tx, campaign, current.Current.Place.Id, intent.Probe, ct);
+        var probe = observation ? null : await ReadProbeAsync(c, tx, campaign, current.Current.Place.Id, intent.Probe, ct);
         RequireObserved(turn, current, edge is not null || probe is not null);
         var campaignState = await SingleAsync(c, tx, "SELECT name FROM fc_campaign WHERE id=$1",
             reader => reader.GetString(0), ct, campaign) ?? throw Missing("Unknown campaign.");
@@ -204,7 +212,7 @@ public sealed partial class FirstContactStore
         return result;
     }
 
-    private static WorldIntent ParseWorldIntent(string raw)
+    private static WorldIntent ParseWorldIntent(string raw, bool localExploration)
     {
         var text = raw.Trim().TrimEnd('.', '!', '?').TrimEnd();
         if (text.Equals("back", StringComparison.OrdinalIgnoreCase) || text.Equals("go back", StringComparison.OrdinalIgnoreCase))
@@ -220,9 +228,14 @@ public sealed partial class FirstContactStore
                     return new WorldIntent(kind, target[..topic], target[(topic + 7)..]);
                 if (kind == WorldIntentKind.Negotiate && target.IndexOf(" instead of ", StringComparison.OrdinalIgnoreCase) is int stop && stop >= 0)
                     target = target[..stop];
+                if (localExploration && kind == WorldIntentKind.Investigate &&
+                    target.Split(' ', 2)[0].ToLowerInvariant() is "how" or "what" or "why" or "when" or "who" or "whether" or "which")
+                    return new WorldIntent(WorldIntentKind.Inquire, target);
                 return new WorldIntent(kind, target);
             }
         }
+        if (localExploration && text.Split(' ', 2)[0].ToLowerInvariant() is "listen" or "read")
+            return new WorldIntent(WorldIntentKind.Observe, text);
         return new WorldIntent(WorldIntentKind.Free, text);
     }
 
@@ -251,7 +264,7 @@ public sealed partial class FirstContactStore
 
     private static UnchartedEntity? MatchEntity(WorldSnapshot snapshot, WorldIntent intent)
     {
-        if (intent.Kind is WorldIntentKind.Look or WorldIntentKind.Travel or WorldIntentKind.Climb or WorldIntentKind.Free)
+        if (intent.Kind is WorldIntentKind.Look or WorldIntentKind.Travel or WorldIntentKind.Climb or WorldIntentKind.Free or WorldIntentKind.Observe)
             return null;
         var locals = snapshot.Scene.Entities.Where(entity => TargetKey(entity.Name) == intent.Key).ToArray();
         if (locals.Length == 0 && intent.Key is "creature" or "merchant" or "keeper" or "npc")
@@ -325,6 +338,8 @@ public sealed partial class FirstContactStore
     {
         var draft = proposal.Draft;
         var origin = current.Current.Place;
+        if (draft.Outcome == "observed")
+            return new TurnEffect("observed", draft.Description, $"An expedition observed {origin.Name}.");
         if (draft.Outcome is "region" or "location" or "sublocation" or "connection")
         {
             var access = intent.Kind == WorldIntentKind.Climb ? "climb" : draft.Access;

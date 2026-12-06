@@ -618,7 +618,7 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
         }
     }
 
-    private static async Task PrepareAsync(HttpClient gm, string campaign, bool holdout = false)
+    internal static async Task PrepareAsync(HttpClient gm, string campaign, bool holdout = false)
     {
         using var created = await gm.PostAsJsonAsync(FirstContactPanel.Route("campaigns"),
             new ContactCampaign(campaign, holdout ? "Soundings of Arum" : "Department of Downward Mobility",
@@ -662,7 +662,8 @@ public sealed class UnchartedLiveFixture : GaeWebApplicationFactory
             ["FirstContact:Uncharted:NarrativeMemory"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_MEMORY") ?? "true",
             ["FirstContact:Uncharted:Agendas"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_AGENDAS") ?? "false",
             ["FirstContact:Uncharted:GroundedDialogue"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE") ?? "false",
-            ["FirstContact:Uncharted:EncounterDirector"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR") ?? "false"
+            ["FirstContact:Uncharted:EncounterDirector"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR") ?? "false",
+            ["FirstContact:Uncharted:LocalExploration"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_LOCAL_EXPLORATION") ?? "false"
         }));
         builder.ConfigureLogging(logging => logging.AddProvider(Usage));
         builder.ConfigureServices(services =>

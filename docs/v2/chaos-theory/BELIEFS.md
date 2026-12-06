@@ -20,4 +20,6 @@
 
 **Matched dialogue evidence** — Both repaired legacy replies and scoped selection completed four fixed questions with unchanged shared scenes. Scoped selection used fewer output tokens and reduced median provider latency from 10.5 to 5.5 seconds. The four replies confirm the dialogue contract and leave conversation voice in longer play unmeasured. [Dialogue panel](../CHAOS-THEORY.md#matched-npc-questions)
 
-**Next action** — Use the blind transcripts to examine where repeated local investigations offer a distinct decision. The next creative comparison needs to affect local encounters, where the route-only director left the most repeated pressures.
+**Local exploration evidence** — A matched development panel delivered four of five local behaviors with the new contract and zero under the generic proposal contract. All three sensory replies left the shared scene unchanged. Search still missed the playable feature check. [Local comparison](../CHAOS-THEORY.md#local-exploration-comparison)
+
+**Next action** — Compare the local exploration contract on the combat-aware long panel with the route director and scoped dialogue fixed in both arms. Inspect usable discoveries and permission or repair motifs in the full transcripts.

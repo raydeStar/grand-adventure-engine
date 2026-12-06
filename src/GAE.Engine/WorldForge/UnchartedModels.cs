@@ -152,6 +152,9 @@ public interface IUnchartedModel
     /// <summary>Enables the experimental dialogue path for a deployment.</summary>
     bool GroundedDialogueEnabled => false;
 
+    /// <summary>Uses scene-local proposals for sensory actions and explicit investigations.</summary>
+    bool LocalExplorationEnabled => false;
+
     /// <summary>Lists the enabled encounter focuses in their preferred order. An empty palette leaves exploration unchanged.</summary>
     IReadOnlyList<string> EncounterPalette => [];
 
