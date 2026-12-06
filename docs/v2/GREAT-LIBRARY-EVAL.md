@@ -24,6 +24,12 @@ The worker recovery test interrupted an HTML import after its first persisted se
 
 All four Great Library API tests passed in `gae-library-book-formats.trx`. The new test uploads an original PDF and EPUB through the dashboard API and lets the PostgreSQL worker compile them with the scripted model. Before review, neither claim appears to players. Approval preserves the exact quote range, original file hash, and physical PDF page or EPUB chapter and archive entry in the player view.
 
+## Codex OAuth browser demonstration
+
+Both Chromium scenarios passed with `gpt-5.6-luna` at `xhigh`. The GM reviewed eight direct claims and kept any inferences pending. The two players entered Pump Gallery through the name and alias, observed the same activated valve, and recovered the valve and reviewed fact after a dashboard restart. The eight extraction calls used 105,335 input and 1,256 output tokens in 50.1 seconds of model time. The two concurrent scene proposals used 26,822 input and 220 output tokens in 10.9 combined seconds of model time. PostgreSQL kept one shared location.
+
+Earlier browser attempts exposed test assumptions about the live provider. Sequential remote extraction outlasted the scripted 45-second wait. Luna also returned additional labeled inferences on one run and omitted the article from the sound value on another. The browser uses an OAuth-specific wait, reviews direct evidence, and accepts either wording while checking the original quote exactly. [Run the same demonstration](GREAT-LIBRARY.md#run-the-original-harbor-demonstration)
+
 ## Browser baseline
 
 The legacy Co-DM disconnect timeouts and the unrelated dashboard screenshot differences are documented in the [browser baseline](TEST-BASELINE.md). This verification ran the two new Great Library cases. Their result applies to the First Contact import, review, exploration, and restart flow exercised here.

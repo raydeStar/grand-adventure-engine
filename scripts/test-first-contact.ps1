@@ -131,6 +131,7 @@ try {
     $browserOptions = @{
         PLAYWRIGHT_BASE_URL = $baseUrl
         GAE_FIRST_CONTACT_BROWSER = '1'
+        GAE_FIRST_CONTACT_BROWSER_CODEX = $CodexOAuth.ToString().ToLowerInvariant()
         GAE_UNCHARTED_BROWSER = $Uncharted.ToString().ToLowerInvariant()
         GAE_GREAT_LIBRARY_BROWSER = $Library.ToString().ToLowerInvariant()
         GAE_UNCHARTED_BROWSER_SCRIPTED = $Scripted.ToString().ToLowerInvariant()

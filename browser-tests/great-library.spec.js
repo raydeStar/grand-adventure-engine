@@ -5,6 +5,7 @@ const { test, expect } = require('@playwright/test');
 const campaign = 'harbor-library';
 const players = ['library-reader-one', 'library-reader-two'];
 const password = process.env.GAE_FIRST_CONTACT_BROWSER_PLAYER_PASSWORD;
+const usesCodex = process.env.GAE_FIRST_CONTACT_BROWSER_CODEX === 'true';
 
 // Exercise the production dashboard and its real PostgreSQL state with a disposable campaign.
 test.describe('Great Library', () => {
@@ -23,6 +24,7 @@ test.describe('Great Library', () => {
   }
 
   test('reviews a library upload and visits the same grounded location as two members', async ({ browser, page }) => {
+    if (usesCodex) test.setTimeout(180_000);
     const contexts = await Promise.all(players.map(() => browser.newContext({ baseURL: process.env.PLAYWRIGHT_BASE_URL })));
     try {
       const readers = await Promise.all(contexts.map(context => context.newPage()));
@@ -53,7 +55,7 @@ test.describe('Great Library', () => {
       await upload.getByLabel('Access').selectOption('public');
       await upload.getByLabel('Document').setInputFiles({ name: 'harbor-ledger.html', mimeType: 'text/html', buffer: Buffer.from(html) });
       await upload.getByRole('button', { name: 'Queue import' }).click();
-      await expect(page.locator('#library-jobs')).toContainText('complete', { timeout: 45_000 });
+      await expect(page.locator('#library-jobs')).toContainText('complete', { timeout: usesCodex ? 120_000 : 45_000 });
 
       const source = page.locator('#sources li').filter({ hasText: 'harbor-ledger' });
       await source.getByText('Authority and release', { exact: true }).click();
@@ -63,8 +65,11 @@ test.describe('Great Library', () => {
       await expect(page.getByRole('status')).toHaveText('Source authority saved.');
       await source.getByRole('button', { name: 'Review claims' }).click();
       const entries = page.locator('#entries > li');
-      await expect(entries).toHaveCount(sentences.length);
-      const sound = entries.filter({ hasText: 'Pump Gallery · sound · a slow bell' });
+      const pendingEvidence = entries.filter({ has: page.locator('small').filter({ hasText: ' · Source evidence · pending · ' }) });
+      await expect(pendingEvidence).toHaveCount(sentences.length);
+      if (!usesCodex) await expect(entries).toHaveCount(sentences.length);
+      const sound = pendingEvidence.filter({ hasText: /Pump Gallery · sound · (?:a )?slow bell/ });
+      await expect(sound).toHaveCount(1);
       await sound.getByText(/harbor-ledger · revision 1 · Harbor Ledger · offset/).click();
       await expect(sound.locator('blockquote')).toHaveText('The sound of Pump Gallery is a slow bell.');
       await sound.getByText('Review claim', { exact: true }).click();
@@ -72,13 +77,12 @@ test.describe('Great Library', () => {
       await sound.getByLabel('Corrected value').fill('three quiet bells');
       await sound.getByRole('button', { name: 'Save claim' }).click();
       await expect(entries.filter({ hasText: 'Pump Gallery · sound · three quiet bells' })).toBeVisible();
-      const pending = entries.filter({ hasText: ' · pending · ' });
       for (let left = sentences.length - 1; left > 0; left--) {
-        const next = pending.first();
+        const next = pendingEvidence.first();
         await next.getByText('Review claim', { exact: true }).click();
         await next.getByLabel('Decision').selectOption('approved');
         await next.getByRole('button', { name: 'Save claim' }).click();
-        await expect(pending).toHaveCount(left - 1);
+        await expect(pendingEvidence).toHaveCount(left - 1);
       }
 
       const [first, second] = readers;
@@ -92,8 +96,9 @@ test.describe('Great Library', () => {
 
       await travel(first, 'Lantern Landing');
       await travel(second, 'Pump Gallery');
-      await expect(first.locator('#location')).toContainText('Keeper Sedge');
-      await expect(second.locator('#location')).toContainText('Bronze Valve is inactive.');
+      const travelTimeout = usesCodex ? 45_000 : 5_000;
+      await expect(first.locator('#location')).toContainText('Keeper Sedge', { timeout: travelTimeout });
+      await expect(second.locator('#location')).toContainText('Bronze Valve is inactive.', { timeout: travelTimeout });
       await first.getByRole('button', { name: 'Activate Bronze Valve' }).click();
       await expect(first.locator('#location')).toContainText('Bronze Valve is active.');
       await second.getByRole('button', { name: 'Look', exact: true }).click();
@@ -107,5 +112,6 @@ test.describe('Great Library', () => {
     await login(page, players[1], password);
     await expect(page.locator('#location')).toContainText('Bronze Valve is active.');
     await expect(page.locator('#entries')).toContainText('Pump Gallery · sound · three quiet bells');
+    await expect(page.locator('#entries')).not.toContainText(' · Inference · ');
   });
 });

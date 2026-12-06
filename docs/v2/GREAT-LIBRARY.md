@@ -4,13 +4,14 @@ The First Contact dashboard can queue source documents, review individual claims
 
 ## Run the original harbor demonstration
 
-Start Docker and run the following from the repository root in PowerShell. The demonstration uses the original Lantern Weir fixture, an isolated dashboard, temporary PostgreSQL, and a local scripted model. Install the Playwright Chromium browser with `npm run test:e2e:install` if it is missing.
+Start Docker and run the following from the repository root in PowerShell. The demonstration uses the original Lantern Weir fixture, an isolated dashboard, temporary PostgreSQL, and the host's ChatGPT sign-in for Codex OAuth with `gpt-5.6-luna` at `xhigh`. Install the Playwright Chromium browser with `npm run test:e2e:install` if it is missing.
 
 ```powershell
-./scripts/test-first-contact.ps1 -Library -Scripted
+codex login status
+pwsh -NoProfile -File scripts/test-first-contact.ps1 -Library -CodexOAuth
 ```
 
-The first browser signs in as GM, enrolls two players, imports an HTML ledger, corrects a claim while preserving its quote, reviews the remaining claims, and releases the source at campaign point 2. Both players travel to the same location using the name and its alias. One activates the valve and the other sees the change. A new dashboard process then opens the same database and verifies the corrected claim and the valve. The script prints its log directory and tears down the temporary server and database.
+The first browser signs in as GM, enrolls two players, imports an HTML ledger, corrects a claim while preserving its quote, reviews the remaining direct claims, and releases the evidence at campaign point 2. Both players travel to the same location using the name and its alias. One activates the valve and the other sees the change. A new dashboard process then opens the same database and verifies the corrected claim, the absence of pending inferences in the player view, and the valve. The script prints its log directory and tears down the temporary server and database. For a deterministic test without live model calls, use `-Library -Scripted`.
 
 ## Import and release a source
 
