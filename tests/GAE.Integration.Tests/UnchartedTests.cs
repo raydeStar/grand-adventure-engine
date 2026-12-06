@@ -428,7 +428,7 @@ public sealed class UnchartedTests(UnchartedFixture host, ITestOutputHelper outp
         }
     }
 
-    private sealed class FakeExpeditionGateway : IUnchartedDiscordGateway
+    internal sealed class FakeExpeditionGateway : IUnchartedDiscordGateway
     {
         public System.Collections.Concurrent.ConcurrentQueue<(ulong Channel, string Text)> Messages { get; } = new();
         public string? FailOnceBeforeSend { get; init; }

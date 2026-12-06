@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
+using GAE.Discord;
 using GAE.Engine.WorldForge;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GAE.Integration.Tests;
 
@@ -113,6 +115,55 @@ public sealed class UnchartedSidePassageTests(UnchartedSidePassageFixture host) 
             new UnchartedTurn(Guid.NewGuid(), start.Place.Id, start.Version, "go switch room"));
         Assert.Equal(HttpStatusCode.BadGateway, rejected.StatusCode);
         Assert.Empty((await SidePassagePanel.LookAsync(player, campaign)).Passages);
+    }
+
+    [Fact]
+    public async Task DiscordPermissionOpensTheDashboardRouteOnceWithoutPublishingTheDestination()
+    {
+        const string campaign = "side-passage-discord";
+        const string second = "discord-passage-reader";
+        const ulong sender = 645, channel = 646, announcements = 647;
+        using var gm = host.CreateAdminClient();
+        using var a = host.CreateUserClient();
+        using var b = await host.CreateRegisteredClientAsync(second, FirstContactPanel.LocalTestPassword);
+        FirstContactPanel.EnableWrites(gm, a, b);
+        await UnchartedLiveTests.PrepareAsync(gm, campaign);
+        await FirstContactPanel.PutAsync(gm, $"{campaign}/members/{second}");
+        await FirstContactPanel.PutAsync(gm, $"{campaign}/uncharted/discord/members/user/{sender}");
+        await FirstContactPanel.PutAsync(gm, $"{campaign}/uncharted/discord/channel/{announcements}");
+        host.Explorer.ProposalSelector = _ => Draft("npc");
+        await SidePassagePanel.PlayAsync(a, campaign, "go switch room");
+        await SidePassagePanel.PlayAsync(b, campaign, "go switch room");
+
+        var gateway = new UnchartedTests.FakeExpeditionGateway();
+        await Dm(5001, $"join {campaign}", host.Services);
+        await Dm(5002, "map", host.Services);
+        Assert.Contains(gateway.Messages, entry => entry.Channel == channel &&
+            entry.Text.Contains("negotiate with Gateminder about opening Underpass"));
+        const string permission = "negotiate with Gateminder about opening Underpass";
+        await Task.WhenAll(Dm(5003, permission, host.Services), Dm(5003, permission, host.Services));
+        Assert.Single(gateway.Messages, entry => entry.Channel == channel && entry.Text.Contains("opens Underpass"));
+
+        var passage = Assert.Single((await SidePassagePanel.LookAsync(b, campaign)).Passages, item => item.Name == "Underpass");
+        Assert.False(passage.Blocked);
+        Assert.Null(passage.Destination);
+        var entry = await SidePassagePanel.PlayAsync(b, campaign, "go underpass");
+        Assert.Equal("arrived", entry.Outcome);
+
+        using var restarted = host.WithWebHostBuilder(_ => { });
+        await Dm(5004, "go underpass", restarted.Services);
+        Assert.Equal(entry.SceneId, (await SidePassagePanel.LookAsync(a, campaign)).Place.Id);
+        await Dm(5003, permission, restarted.Services);
+        Assert.Single(gateway.Messages, item => item.Channel == channel && item.Text.Contains("opens Underpass"));
+        Assert.Contains(gateway.Messages, item => item.Channel == announcements);
+        Assert.DoesNotContain(gateway.Messages, item => item.Channel == announcements && item.Text.Contains("Below the Gate"));
+
+        async Task Dm(ulong messageId, string text, IServiceProvider services)
+        {
+            await using var scope = services.CreateAsyncScope();
+            var dispatcher = scope.ServiceProvider.GetRequiredService<UnchartedDiscordDispatcher>();
+            Assert.True(await dispatcher.ReceiveAsync(new UnchartedDiscordMessage(messageId, sender, channel, true, text), gateway, default));
+        }
     }
 
     private static UnchartedProposal Draft(string kind) => new("location", "Switch Room", "Rain rattles over the Underpass.",

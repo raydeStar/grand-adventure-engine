@@ -17,13 +17,19 @@ public sealed class LibraryWikiReader : ILibraryWikiReader, IDisposable
 
     /// <summary>Defines deployment budgets and permits only explicitly configured DNS hosts.</summary>
     public LibraryWikiReader(IEnumerable<string> hosts, int maxPages, int maxBytes, int minimumDelayMs)
+        : this(hosts, maxPages, maxBytes, minimumDelayMs, null)
+    {
+    }
+
+    internal LibraryWikiReader(IEnumerable<string> hosts, int maxPages, int maxBytes, int minimumDelayMs,
+        HttpMessageHandler? transport)
     {
         _hosts = hosts.Select(host => host.Trim()).Where(host => Uri.CheckHostName(host) == UriHostNameType.Dns)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         _maxPages = Math.Clamp(maxPages, 1, 40);
         _maxBytes = Math.Clamp(maxBytes, 65536, LibraryDocumentReader.MaxUploadBytes);
         _delay = TimeSpan.FromMilliseconds(Math.Clamp(minimumDelayMs, 250, 3000));
-        _http = new HttpClient(new SocketsHttpHandler
+        _http = new HttpClient(transport ?? new SocketsHttpHandler
         {
             AllowAutoRedirect = false, UseProxy = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(6),
             PooledConnectionLifetime = TimeSpan.FromMinutes(2), ConnectCallback = ConnectPublicAsync,
@@ -167,6 +173,7 @@ public sealed class LibraryWikiReader : ILibraryWikiReader, IDisposable
     {
         var groups = new List<(List<string> Agents, List<RobotsRule> Rules)>();
         var current = (Agents: new List<string>(), Rules: new List<RobotsRule>());
+        var hasRule = false;
         using var lines = new StringReader(text.TrimStart('\uFEFF'));
         while (lines.ReadLine() is { } raw)
         {
@@ -176,15 +183,21 @@ public sealed class LibraryWikiReader : ILibraryWikiReader, IDisposable
             var name = directive[0].ToLowerInvariant();
             if (name == "user-agent")
             {
-                if (current.Rules.Count > 0)
+                if (hasRule)
                 {
                     groups.Add(current);
                     current = ([], []);
+                    hasRule = false;
                 }
                 current.Agents.Add(directive[1]);
             }
-            else if (current.Agents.Count > 0 && name is "allow" or "disallow" && directive[1].StartsWith('/') && directive[1].Length <= 1500)
-                current.Rules.Add(new RobotsRule(directive[1], name == "allow"));
+            else if (current.Agents.Count > 0 && (name is "allow" or "disallow") &&
+                (directive[1].Length == 0 || directive[1].StartsWith('/') && directive[1].Length <= 1500))
+            {
+                hasRule = true;
+                if (directive[1].Length > 0)
+                    current.Rules.Add(new RobotsRule(directive[1], name == "allow"));
+            }
         }
         groups.Add(current);
         var exact = groups.Where(group => group.Agents.Contains(Agent, StringComparer.OrdinalIgnoreCase)).ToArray();

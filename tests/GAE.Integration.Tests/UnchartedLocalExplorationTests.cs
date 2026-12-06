@@ -79,7 +79,7 @@ public sealed class UnchartedLocalExplorationTests(UnchartedLocalExplorationFixt
         Assert.Equal("encounter", search.Outcome);
         Assert.Equal(room.Place.Id, search.SceneId);
         var discovered = await LocalExplorationPanel.LookAsync(player, campaign);
-        Assert.Equal("feature", Assert.Single(discovered.Entities.Where(entity => entity.Name == "Test Switch")).Kind);
+        Assert.Equal("feature", Assert.Single(discovered.Entities, entity => entity.Name == "Test Switch").Kind);
         Assert.Equal("changed", (await LocalExplorationPanel.PlayAsync(player, campaign,
             LocalExplorationPanel.Turn(discovered, "Activate Test Switch."))).Outcome);
 
