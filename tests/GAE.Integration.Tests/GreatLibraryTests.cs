@@ -3,8 +3,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
+using GAE.Engine.Data;
 using GAE.Engine.WorldForge;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -110,7 +113,72 @@ public sealed class GreatLibraryTests(GreatLibraryFixture factory) : IClassFixtu
         Assert.Equal(2, factory.Model.CallsFor(GreatLibraryModel.Second));
     }
 
-    private static async Task CreateCampaignAsync(HttpClient gm, string id)
+    [Fact]
+    public async Task UnchangedWikiPagesRetainTheirCitationsAndSaveAChangedCompilerResult()
+    {
+        const string campaign = "library-wiki-compiler";
+        const string source = "port-wiki";
+        using var gm = factory.CreateAdminClient();
+        using var player = factory.CreateUserClient();
+        FirstContactPanel.EnableWrites(gm, player);
+        await CreateCampaignAsync(gm, campaign);
+
+        var id = Guid.NewGuid();
+        var first = await ImportWikiAsync(gm, campaign, id, source, 0);
+        Assert.Equal(1, first.Revision);
+        Assert.Equal(2, first.Completed);
+        var original = Assert.Single(await ClaimsAsync(gm, campaign));
+        Assert.Equal(GreatLibraryFixture.WikiRoot, original.Citation.Locator!.Url);
+        Assert.Equal("Harbor survey", original.Citation.Locator.Section);
+        await ReviewAsync(gm, campaign, original, new LibraryReview("approved"));
+        Assert.Equal(1, (await ImportWikiAsync(gm, campaign, id, source, 0)).Revision);
+        Assert.Equal(1, factory.Wiki.Fetches);
+
+        factory.Model.LibraryCompilerVersion = "original-corpus-script/2";
+        try
+        {
+            var recompiled = await ImportWikiAsync(gm, campaign, Guid.NewGuid(), source, 1);
+            Assert.Equal(2, recompiled.Revision);
+            Assert.Equal(2, recompiled.Completed);
+            Assert.Equal(0, recompiled.Reused);
+            var claims = await ClaimsAsync(gm, campaign);
+            var carried = Assert.Single(claims, item => item.Predicate == original.Predicate);
+            Assert.Equal("approved", carried.Decision);
+            Assert.Equal(original.Citation with { Revision = 2 }, carried.Citation);
+            var added = Assert.Single(claims, item => item.Predicate == "bell material");
+            Assert.Equal("pending", added.Decision);
+            Assert.Equal(GreatLibraryFixture.WikiChapter, added.Citation.Locator!.Url);
+            Assert.Equal("Tide bell", added.Citation.Locator.Section);
+            Assert.Equal(GreatLibraryFixture.WikiBell, added.Citation.Quote);
+            Assert.Equal("approved", Assert.Single(await ClaimsAsync(player, campaign)).Decision);
+
+            var sameCompiler = await ImportWikiAsync(gm, campaign, Guid.NewGuid(), source, 2);
+            Assert.Equal(2, sameCompiler.Revision);
+            Assert.Equal(2, sameCompiler.Reused);
+            Assert.Equal(3, factory.Wiki.Fetches);
+        }
+        finally
+        {
+            factory.Model.LibraryCompilerVersion = factory.Model.CompilerVersion;
+        }
+    }
+
+    private static async Task<LibraryJob> ImportWikiAsync(HttpClient gm, string campaign, Guid id, string source, int revision)
+    {
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(id.ToString()), "Id");
+        form.Add(new StringContent(source), "Source");
+        form.Add(new StringContent("wiki"), "Format");
+        form.Add(new StringContent("public"), "Visibility");
+        form.Add(new StringContent(revision.ToString(System.Globalization.CultureInfo.InvariantCulture)), "ExpectedRevision");
+        form.Add(new StringContent(GreatLibraryFixture.WikiRoot), "Url");
+        form.Add(new StringContent("2"), "PageLimit");
+        using var response = await gm.PostAsync(FirstContactPanel.Route($"{campaign}/library/imports"), form);
+        Assert.True(response.StatusCode == HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
+        return await UntilAsync(gm, campaign, id, job => job.Status == "complete");
+    }
+
+    internal static async Task CreateCampaignAsync(HttpClient gm, string id)
     {
         using var created = await gm.PostAsJsonAsync(FirstContactPanel.Route("campaigns"), new ContactCampaign(id, "Harbor Archive", "Quiet and practical"));
         created.EnsureSuccessStatusCode();
@@ -162,9 +230,64 @@ public sealed class GreatLibraryTests(GreatLibraryFixture factory) : IClassFixtu
         => FirstContactPanel.PutAsync(gm, $"{campaign}/library/claims/{Uri.EscapeDataString(entry.Id)}", decision);
 }
 
+public sealed class GreatLibraryRecoveryTests(GreatLibraryFixture fixture) : IClassFixture<GreatLibraryFixture>
+{
+    [Fact]
+    public async Task ANewWorkerResumesAnExpiredImportLeaseWithoutRecompilingTheFirstSection()
+    {
+        const string campaign = "library-worker-restart";
+        const string first = "Pump Gallery is a location.";
+        var id = Guid.NewGuid();
+        await using (var interrupted = fixture.WithWebHostBuilder(_ => { }))
+        {
+            using var gm = await SignInAsync(interrupted);
+            await GreatLibraryTests.CreateCampaignAsync(gm, campaign);
+            await GreatLibraryTests.UploadAsync(gm, campaign, id, "archive",
+                $"<h1>First record</h1><p>{first}</p><h2>Second record</h2><p>{GreatLibraryModel.Second}</p>");
+            await fixture.Model.SecondStarted.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            var compiling = await GreatLibraryTests.UntilAsync(gm, campaign, id, job => job.Completed == 1);
+            Assert.Equal("compiling", compiling.Status);
+            await using var database = await interrupted.Services.GetRequiredService<IDbContextFactory<GaeDbContext>>().CreateDbContextAsync();
+            Assert.Equal(1, await database.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE fc_import_job SET lease_until=clock_timestamp()
+                WHERE campaign={campaign} AND id={id} AND status='compiling' AND completed=1
+                """));
+        }
+
+        await using var restarted = fixture.WithWebHostBuilder(_ => { });
+        using var resumed = await SignInAsync(restarted);
+        var finished = await GreatLibraryTests.UntilAsync(resumed, campaign, id, job => job.Status == "complete");
+        Assert.Equal(1, finished.Revision);
+        Assert.Equal(2, finished.Completed);
+        Assert.Equal(1, fixture.Model.CallsFor(first));
+        Assert.Equal(2, fixture.Model.CallsFor(GreatLibraryModel.Second));
+        var claims = await FirstContactPanel.GetAsync<ContactEntry[]>(resumed, $"{campaign}/library/claims");
+        var entry = Assert.Single(claims);
+        Assert.Equal("pending", entry.Decision);
+        Assert.Equal(first, entry.Citation.Quote);
+    }
+
+    private static async Task<HttpClient> SignInAsync(WebApplicationFactory<Program> host)
+    {
+        var client = host.CreateClient();
+        using var response = await client.PostAsJsonAsync("/api/dashboard/auth/login", new
+        {
+            username = GaeWebApplicationFactory.DefaultAdminUsername,
+            password = GaeWebApplicationFactory.DefaultAdminPassword
+        });
+        response.EnsureSuccessStatusCode();
+        FirstContactPanel.EnableWrites(client);
+        return client;
+    }
+}
+
 public sealed class GreatLibraryFixture : FirstContactFixture
 {
+    internal const string WikiRoot = "https://archive.example/wiki/Harbor";
+    internal const string WikiChapter = "https://archive.example/wiki/Tide_Bell";
+    internal const string WikiBell = "The tide bell is made of copper.";
     internal GreatLibraryModel Model { get; } = new();
+    internal ScriptedWikiReader Wiki { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -177,7 +300,26 @@ public sealed class GreatLibraryFixture : FirstContactFixture
         {
             services.RemoveAll<IFirstContactModel>();
             services.AddSingleton<IFirstContactModel>(Model);
+            services.RemoveAll<ILibraryWikiReader>();
+            services.AddSingleton<ILibraryWikiReader>(Wiki);
         });
+    }
+
+    internal sealed class ScriptedWikiReader : ILibraryWikiReader
+    {
+        private int _fetches;
+        internal int Fetches => Volatile.Read(ref _fetches);
+
+        public Task<IReadOnlyList<LibraryWikiPage>> ReadAsync(string url, int pageLimit, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (url != WikiRoot || pageLimit != 2)
+                throw new InvalidOperationException("The library did not preserve the wiki import request.");
+            Interlocked.Increment(ref _fetches);
+            return Task.FromResult<IReadOnlyList<LibraryWikiPage>>([
+                new(WikiRoot, "<article><h1>Harbor survey</h1><p>Pump Gallery is a location.</p></article>"),
+                new(WikiChapter, $"<article><h1>Tide bell</h1><p>{WikiBell}</p></article>")]);
+        }
     }
 }
 
@@ -190,6 +332,7 @@ internal sealed class GreatLibraryModel : IFirstContactModel
     private readonly ScriptedContactModel _inner = new();
 
     public string CompilerVersion => _inner.CompilerVersion;
+    public string LibraryCompilerVersion { get; set; } = "original-corpus-script/1";
     internal int CallsFor(string text) => _calls.GetValueOrDefault(text);
 
     public async Task<IReadOnlyList<ContactDraft>> ExtractAsync(string text, CancellationToken ct)
@@ -205,4 +348,12 @@ internal sealed class GreatLibraryModel : IFirstContactModel
 
     public Task<ContactSceneDraft> GenerateAsync(ContactSceneInput input, CancellationToken ct)
         => _inner.GenerateAsync(input, ct);
+
+    public async Task<IReadOnlyList<ContactDraft>> ExtractLibraryAsync(string text, CancellationToken ct)
+    {
+        var drafts = await ExtractAsync(text, ct);
+        return LibraryCompilerVersion != CompilerVersion && text == GreatLibraryFixture.WikiBell
+            ? [..drafts, new ContactDraft("fact", "tide bell", "bell material", "copper", GreatLibraryFixture.WikiBell, false)]
+            : drafts;
+    }
 }

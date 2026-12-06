@@ -21,6 +21,8 @@ The first browser signs in as GM, enrolls two players, imports an HTML ledger, c
 5. To schedule access, set **Release at point** before approving claims and advance the campaign timeline when that lore belongs in play. Sources marked **Grants required** also require a reader grant. In **Restricted knowledge**, enter the source ID and choose a player by username or an NPC by name and location. The NPC picker shows the owner of a private introduction when two residents share a name. Set setting and rules priorities separately. A higher priority wins when eligible comparable claims disagree. Equally ranked conflicts require a GM decision before they can ground play.
 6. Players can search the encyclopedia and travel to a released place by its name or a reviewed alias. First Contact supports talking to the NPC and changing the shared fixture. The Uncharted workspace also draws on eligible library evidence for origin and exploration proposals.
 
+After changing the library's extraction profile, queue a fresh import against the latest revision to compile that source with the new settings. Matching claims with the same source evidence retain their review decisions. A new claim stays pending until a GM reviews it. With the same extraction profile, an unchanged document reuses its revision.
+
 ## Private deployment settings
 
 | Setting | Purpose |

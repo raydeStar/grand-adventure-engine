@@ -18,6 +18,10 @@ The follow-up Debug suite passed 888 tests with 16 opt-in or unavailable-backend
 
 The 13 document and wiki reader tests passed after adding four synthetic HTTP cases. They verify same-host article discovery, `robots.txt` exclusions, URL citations, and the shared page and byte limits. A site can provide an empty `Disallow:` for World Forge and a restrictive policy for other crawlers in a separate group. The importer now keeps those groups separate. [Robots Exclusion Protocol, sections 2.2 and 2.2.1](https://www.rfc-editor.org/rfc/rfc9309.html#section-2.2)
 
+A two-page synthetic wiki import exercised the dashboard API and PostgreSQL worker. Replaying the original receipt fetched nothing. Switching the scripted extraction profile on identical pages saved a new revision, kept the approved claim and its URL and section citation, and left the new claim pending. A new import with the same profile reused both segments and returned the same revision. The four focused archive tests passed, with the live extraction benchmark gated off.
+
+The worker recovery test interrupted an HTML import after its first persisted section and advanced the lease to expiry in disposable PostgreSQL. A replacement dashboard host resumed automatically, extracted the second section, and saved the complete revision. It reused the first section's checkpoint, and the imported claim remained pending for review.
+
 ## Browser baseline
 
 The legacy Co-DM disconnect timeouts and the unrelated dashboard screenshot differences are documented in the [browser baseline](TEST-BASELINE.md). This verification ran the two new Great Library cases. Their result applies to the First Contact import, review, exploration, and restart flow exercised here.

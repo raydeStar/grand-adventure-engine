@@ -10,6 +10,7 @@ public sealed partial class FirstContactStore
     private sealed record LibraryWork(string Campaign, LibraryImport Request, byte[]? Payload, string Hash, string? Compiler,
         string? Digest, Guid Lease);
     private sealed record LibrarySegment(int Offset, string Body, string Locator);
+    private sealed record LibraryCompilation(string Layout, string Compiler);
     private sealed record LibraryReceipt(LibraryJob Job, string Visibility, int Expected, string Hash, int Limit);
     private const string JobFields = "id,source,format,status,completed,total,reused,COALESCE(error,warning),result_revision,updated";
 
@@ -257,18 +258,17 @@ public sealed partial class FirstContactStore
         var c = Connection(db);
         await using var tx = await c.BeginTransactionAsync(ct);
         await LockCampaignAsync(c, tx, job.Campaign, ct);
-        var digest = await SingleAsync(c, tx, """
-            SELECT digest FROM fc_import_job WHERE campaign=$1 AND id=$2 AND lease=$3 AND completed=total AND total>0 FOR UPDATE
-            """, r => r.GetString(0), ct, job.Campaign, job.Request.Id, job.Lease);
-        if (digest is null)
+        var compilation = await SingleAsync(c, tx, """
+            SELECT digest,compiler FROM fc_import_job WHERE campaign=$1 AND id=$2 AND lease=$3 AND completed=total AND total>0 FOR UPDATE
+            """, r => new LibraryCompilation(r.GetString(0), r.GetString(1)), ct, job.Campaign, job.Request.Id, job.Lease);
+        if (compilation is null)
             return;
         var source = job.Request.Source;
         var current = await LatestAsync(c, tx, job.Campaign, source, ct);
-        var latestLayout = current is { PerClaim: true } ? await SingleAsync(c, tx, """
-            SELECT layout_hash FROM fc_revision WHERE campaign=$1 AND source=$2 AND number=$3
-            """, r => r.GetString(0), ct, job.Campaign, source, current.Number) : null;
-        var alreadyExists = current is { PerClaim: true } && latestLayout == digest && current.Visibility == job.Request.Visibility &&
-            current.Format == job.Request.Format;
+        var alreadyExists = current is { PerClaim: true } && current.Visibility == job.Request.Visibility &&
+            current.Format == job.Request.Format && await SingleAsync(c, tx, """
+                SELECT layout_hash FROM fc_revision WHERE campaign=$1 AND source=$2 AND number=$3 AND compiler=$4 AND layout_hash=$5
+                """, r => r.GetString(0), ct, job.Campaign, source, current.Number, compilation.Compiler, compilation.Layout) is not null;
         var number = current?.Number ?? 0;
         if (!alreadyExists)
         {
