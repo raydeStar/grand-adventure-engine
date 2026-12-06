@@ -256,7 +256,12 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
     }
 
     [UnchartedLiveFact]
-    public async Task RunsTwoDiverseLongAdventures()
+    public Task RunsTwoDiverseLongAdventures() => RunLongAdventuresAsync(combatAware: false);
+
+    [UnchartedLiveFact]
+    public Task RunsTwoCombatAwareAdventures() => RunLongAdventuresAsync(combatAware: true);
+
+    private async Task RunLongAdventuresAsync(bool combatAware)
     {
         using var gm = host.CreateAdminClient();
         using var player = host.CreateUserClient();
@@ -272,6 +277,11 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
             var clock = Stopwatch.StartNew();
             var attempts = 0;
             var committed = 0;
+            var blocked = 0;
+            var recoveryAttempts = 0;
+            var recoveryCommits = 0;
+            var recoveryRolls = 0;
+            var unfinishedFights = 0;
             var exactReturns = 0;
             var missedReturns = 0;
             var rolls = 0;
@@ -308,10 +318,12 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
                     : (fixture.Active ? "deactivate " : "activate ") + fixture.Name);
 
                 var creature = First(await Look(), entity => entity.Kind == "creature" && entity.Hp != 0);
-                await Send("respond", creature is null
+                var response = await Send("respond", creature is null
                     ? interlocutor is null ? "Read " + leg.Observation + " for signs of recent work."
                         : $"Negotiate with {interlocutor.Name} about {leg.Question}."
                     : "attack " + creature.Name);
+                if (combatAware && creature is not null && response is { Outcome: "combat" or "defeated" })
+                    await FinishFightAsync(creature.Name, response.Outcome);
 
                 var beforeReturn = await Look();
                 var back = beforeReturn.Passages.FirstOrDefault(route => route.DestinationId == start.Place.Id && !route.Blocked);
@@ -328,7 +340,7 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
             }
 
             var journal = await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(player, $"{campaign}/uncharted/journal");
-            output.WriteLine($"ADVENTURE {label} attempts={attempts} commits={committed} returns={exactReturns} missed_returns={missedReturns} rolls={rolls} agendas={resolvedAgendas} journal_start={journalStart} journal_end={journal.Length} wall_ms={clock.ElapsedMilliseconds}");
+            output.WriteLine($"ADVENTURE {label} attempts={attempts} commits={committed} returns={exactReturns} missed_returns={missedReturns} rolls={rolls} agendas={resolvedAgendas} journal_start={journalStart} journal_end={journal.Length} wall_ms={clock.ElapsedMilliseconds} blocked={blocked} recovery_attempts={recoveryAttempts} recovery_commits={recoveryCommits} recovery_rolls={recoveryRolls} unfinished_fights={unfinishedFights}");
             foreach (var sample in host.Usage.Samples.Skip(usageStart))
                 output.WriteLine($"ADVENTURE-USAGE {label} {sample}");
             Assert.Equal(64, attempts);
@@ -336,31 +348,63 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
             Task<UnchartedScene> Look()
                 => FirstContactPanel.GetAsync<UnchartedScene>(player, $"{campaign}/uncharted/scene");
 
-            async Task Send(string beat, string text)
+            async Task FinishFightAsync(string opponent, string outcome)
+            {
+                const int responseLimit = 4;
+                for (var attempt = 1; attempt <= responseLimit && outcome == "combat"; attempt++)
+                {
+                    var scene = await Look();
+                    var sheet = await FirstContactPanel.GetAsync<UnchartedSheet>(player, $"{campaign}/uncharted/sheet");
+                    var canRetreat = scene.Passages.Any(passage =>
+                        passage.DestinationId is not null && passage.Access == "open" && !passage.Blocked);
+                    var retreat = canRetreat && (sheet.Hp * 3 <= sheet.MaxHp || attempt == responseLimit);
+                    var resolved = await Send("combat", retreat ? "flee" : $"attack {opponent}", recovery: true);
+                    if (resolved is not null && resolved.Outcome != "blocked")
+                        outcome = resolved.Outcome;
+                }
+                if (outcome == "defeated")
+                    await Send("combat", "recover", recovery: true);
+                if (outcome == "combat")
+                    unfinishedFights++;
+            }
+
+            async Task<UnchartedResult?> Send(string beat, string text, bool recovery = false)
             {
                 var before = await Look();
                 var turn = new UnchartedTurn(Guid.NewGuid(), before.Place.Id, before.Version, text);
                 using var response = await player.PostAsJsonAsync(FirstContactPanel.Route($"{campaign}/uncharted/turns"), turn);
-                attempts++;
+                var index = recovery ? ++recoveryAttempts : ++attempts;
+                var entry = recovery ? "ADVENTURE-RECOVERY" : "ADVENTURE-TURN";
                 if (!response.IsSuccessStatusCode)
                 {
                     var explanation = await response.Content.ReadAsStringAsync();
-                    output.WriteLine($"ADVENTURE-TURN {label} {attempts:D2} | {beat} | {before.Place.Name} | {text} | rejected {(int)response.StatusCode} | {explanation}");
-                    return;
+                    output.WriteLine($"{entry} {label} {index:D2} | {beat} | {before.Place.Name} | {text} | rejected {(int)response.StatusCode} | {explanation}");
+                    return null;
                 }
                 var result = (await response.Content.ReadFromJsonAsync<UnchartedResult>())!;
                 var after = await Look();
                 Assert.Equal(result.SceneId, after.Place.Id);
                 Assert.Equal(result.Version, after.Version);
-                committed++;
-                rolls += result.Rolls?.Count ?? 0;
+                if (recovery)
+                {
+                    recoveryCommits++;
+                    recoveryRolls += result.Rolls?.Count ?? 0;
+                }
+                else
+                {
+                    committed++;
+                    rolls += result.Rolls?.Count ?? 0;
+                    if (result.Outcome == "blocked")
+                        blocked++;
+                }
                 if (after.Place.Id == before.Place.Id && after.Agendas is { } agendas && before.Agendas is { } prior)
                     resolvedAgendas += agendas.Count(agenda => agenda.Stage == "resolved" && prior.Any(earlier =>
                         earlier.Npc == agenda.Npc && earlier.Fixture == agenda.Fixture && earlier.Stage != "resolved"));
-                output.WriteLine($"ADVENTURE-TURN {label} {attempts:D2} | {beat} | {before.Place.Name} | {text} | {result.Outcome} | {result.Message}");
+                output.WriteLine($"{entry} {label} {index:D2} | {beat} | {before.Place.Name} | {text} | {result.Outcome} | {result.Message}");
                 if (before.Place.Id != after.Place.Id || !before.Entities.SequenceEqual(after.Entities))
                     output.WriteLine($"ADVENTURE-SCENE {label} {attempts:D2} | {after.Place.Name} | {after.Place.Description} | " +
                         string.Join(" / ", after.Entities.Select(entity => $"{entity.Name}: {entity.Description}")));
+                return result;
             }
         }
 

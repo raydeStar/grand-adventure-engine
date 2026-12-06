@@ -10,4 +10,6 @@
 
 **Decision gate** — Compare the three requested mechanisms in order. A repeated feature that fails to change observed pressure in four of five sampled turns warrants a stronger delivery or a recorded rejection before a larger creative run. Preserve the best measured configuration.
 
-**Next action** — The Codex OAuth smoke proved Luna at xhigh can generate a location and select an approved fact for an NPC to share. Compare scoped dialogue and the exploration contract using the same Luna profile before interpreting any mechanical gain. Test scene variety independently because mechanical validity is only one gate.
+**Current Luna evidence** — The frozen long panel completed 122 accepted turns, of which 45 were blocked. Combat blocked 25 office turns. The maritime run followed a coherent repair history but repeatedly returned similar tally clues. The pilot transcript ratings were 2/5 for office repetition avoidance and 3/5 for maritime repetition avoidance.
+
+**Next action** — Use a matched Luna profile and the combat-aware panel to measure whether gameplay variety improves when participants can finish or leave fights. Use the successful short OAuth dialogue run as a starting point for a separate comparison that actually presents resident NPCs to talk to.

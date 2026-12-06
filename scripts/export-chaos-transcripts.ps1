@@ -11,11 +11,11 @@ $runs = @(
         $path = (Resolve-Path -LiteralPath $report).Path
         [xml] $xml = Get-Content -LiteralPath $path -Raw
         $tests = @($xml.TestRun.Results.UnitTestResult |
-            Where-Object { $_.testName -like '*RunsTwoDiverseLongAdventures' })
+            Where-Object { $_.testName -match 'RunsTwo(DiverseLong|CombatAware)Adventures$' })
         if ($tests.Count -ne 1) { throw "Expected one long-adventure result in $path" }
         $lines = $tests[0].Output.StdOut -split '\r?\n'
         foreach ($campaign in @('dispatch', 'soundings')) {
-            $events = @($lines | Where-Object { $_ -match "^ADVENTURE-(TURN|SCENE|PRESENTATION) $campaign " })
+            $events = @($lines | Where-Object { $_ -match "^ADVENTURE-(TURN|RECOVERY|SCENE|PRESENTATION) $campaign " })
             $turns = @($events | Where-Object { $_.StartsWith('ADVENTURE-TURN ') })
             if ($turns.Count -ne 64) { throw "Expected 64 attempts for $campaign in $path. Found $($turns.Count)." }
             [pscustomobject]@{ Campaign = $campaign; Path = $path; Lines = $events }
@@ -30,7 +30,7 @@ $key = foreach ($run in ($runs | Get-Random -Shuffle)) {
     $index++
     $name = 'transcript-{0:d2}.txt' -f $index
     $clean = foreach ($line in $run.Lines) {
-        $line -replace "^ADVENTURE-(TURN|SCENE|PRESENTATION) $($run.Campaign) ", '$1 '
+        $line -replace "^ADVENTURE-(TURN|RECOVERY|SCENE|PRESENTATION) $($run.Campaign) ", '$1 '
     }
     $clean | Set-Content -LiteralPath (Join-Path $transcripts $name) -Encoding utf8
     [pscustomobject]@{ Transcript = $name; Campaign = $run.Campaign; Report = $run.Path }

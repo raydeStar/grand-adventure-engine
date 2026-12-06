@@ -88,7 +88,7 @@ The prose-only NPC calls eliminated the long control's invalid dialogue proposal
 
 At `ac29100`, start with scoped conversation as its own experiment. The model chooses a delivery and one relevant detail from what the present NPC can share. The host supplies that detail from reviewed evidence or the observed scene and applies the normal conversation check before revealing it. The model returns no prose or world operations. The prediction is that this recovers at least half of the long control's sixteen rejected turns. The earlier free-prose experiment makes that size of gain plausible. Its invented facts make it unsuitable as a control.
 
-Use a scripted model with a real campaign database first. Exercise both knowledge grants, revocation during a turn, invented choices, irrelevant questions, and unchanged mechanical state. For the live comparison retain the original 9B settings, turn policy, and two adventures with memory and agendas off. Measure the unchanged long control's variation before judging a gain. Keep the candidate off if it leaks a fact, promises an unsupported consequence, or routinely gives irrelevant answers. Report any gain in accepted dialogue separately from repetition across the whole adventure.
+Use a scripted model with a real campaign database first. Exercise both knowledge grants, revocation during a turn, invented choices, irrelevant questions, and unchanged mechanical state. For each live comparison hold the provider, model, turn policy, and two adventures fixed, with memory and agendas off. Measure the unchanged long control's variation before judging a gain. Keep the candidate off if it leaks a fact, promises an unsupported consequence, or routinely gives irrelevant answers. Report any gain in accepted dialogue separately from repetition across the whole adventure.
 
 Three local long controls committed 112, 115, and 111 of 128 turns. They rejected 13, 10, and 16 direct conversations, respectively. The remaining local repeats were stopped when the playtest moved to Codex OAuth. Keep these results as historical comparisons. Measure a matched Luna control before attributing an outcome change to scoped dialogue.
 
@@ -137,3 +137,39 @@ An app deployment can set `FirstContact__Model__Provider` to `CodexCli` and conf
 The first run generated a room and requested an NPC detail. The persuasion roll kept the reply private. A second run fixed the game roll and left both model calls live. Luna generated the Brass Gauge Register Room, and the harbor clerk shared the approved fact that water never runs uphill. The scene and entities were unchanged by the conversation. The two provider calls took 11.7 and 5.5 seconds and consumed 27,442 input and 560 output tokens. The raw result is `chaos-codex-luna-xhigh-smoke-2.trx`. This verifies OAuth, schema enforcement, world generation and an eligible reply. The long-form quality target remains open.
 
 The default Release regression run passed 879 tests with 12 opt-in live checks skipped. It covered permission checks for remote requests, both player and NPC knowledge grants, revocation during a reply, and the shared location's unchanged state.
+
+### Frozen long-adventure Luna control
+
+The first long Codex OAuth run used `fca3ca3` with Luna at `xhigh` and scoped dialogue, agendas, and narrative memory disabled. It ran the original 64 planned turns per campaign with the same scripted setting evidence as the earlier Qwen control. One run establishes transport behavior and gives a first quality sample.
+
+| Adventure | Accepted | Blocked | Blocked by combat | Rejected | Exact returns | Missed returns | Model calls | Input tokens | Output tokens | Model p50 | Model p95 | Wall time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Department dispatch | 60/64 | 35 | 25 | 4 | 0 | 2 | 18 | 258,184 | 14,620 | 15.9 s | 32.0 s | 5m 27s |
+| Maritime soundings | 62/64 | 10 | 0 | 2 | 6 | 0 | 41 | 594,190 | 32,130 | 15.8 s | 25.4 s | 12m 5s |
+
+The 59 provider calls used 852,374 input and 46,750 output tokens. All six HTTP rejections involved incompatible proposal fields. Of the 122 accepted commands, 77 produced an outcome other than blocked. The first Qwen run had 112 accepted commands and 74 outcomes other than blocked. These are descriptive samples from different model profiles. The frozen office script tried to continue exploring while fights were active. Its only direct NPC question was also blocked by combat. No direct NPC questions were attempted in the maritime adventure, so this run does not establish dialogue reliability.
+
+| Assistant transcript review | Creativity | Coherence | Agency | Personality | Avoidance of repetition | Continuity |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Department dispatch | 3/5 | 3/5 | 2/5 | 4/5 | 2/5 | 2/5 |
+| Maritime soundings | 3/5 | 4/5 | 3/5 | 4/5 | 3/5 | 4/5 |
+
+The office sometimes linked an obstacle to the route. The unused ramp required working a local release, and the jack had a clerk that invoiced its supports. Later play revisited paperwork audits and insect fights while movement was interrupted. In the maritime run, maker's marks and a recurring three-cut tally linked prior discoveries to the storage cove and kiln. A fourth mark eventually suggested a different repair crew. The quiet atmosphere and geography held together, while many unrelated searches returned a similar old repair and tally clue. The repetition target remains open.
+
+The raw report is `chaos-codex-luna-xhigh-long-control-1.trx`. The four anonymous transcripts pair this result with the earlier Qwen control, and the mapping remains in the private review key.
+
+With the OAuth settings above, use the following for the frozen control. Use `RunsTwoCombatAwareAdventures` as the test filter and a distinct report name for the revised panel.
+
+```powershell
+$env:GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE = 'false'
+$env:GAE_UNCHARTED_LIVE_TRANSPORT = 'schema'
+dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~RunsTwoDiverseLongAdventures --logger 'trx;LogFileName=chaos-luna-control.trx'
+```
+
+### Combat-aware comparison panel
+
+The fixed long-adventure script made one attack per leg and then went back to exploration, even if the fight was still active. Preserve that script for the existing control. The combat-aware panel keeps the original 64 planned beats per campaign and follows a fight with up to four additional attack or retreat attempts. It chooses an open retreat when the explorer has one-third of their health or less, or on the final allowed response. If the explorer is down, it records a separate recovery action. Recovery commands and their outcomes are reported alongside the planned beats. A committed command that was blocked and a rejected command are counted separately.
+
+Use the original fixed result to measure how much carry-over combat distorted the office run. Treat the new panel as a separate measurement and use the same combat policy for each model configuration compared on it.
+
+`RunsTwoCombatAwareAdventures` passed with the scripted model and the real combat resolver. Each campaign recorded 64 planned commands. The office used 12 additional combat actions and the maritime campaign used 11. Both ended with zero unresolved fights and zero missed returns. Each recorded 17 blocked planned turns. The transcript export kept all 128 planned turns and 23 added actions, and still accepted the original fixed reports. The same Debug build passed 879 regression tests with 13 gated live tests skipped. The live quality gate remains open.
