@@ -850,6 +850,7 @@ public sealed class UnchartedLiveFixture : GaeWebApplicationFactory
             ["FirstContact:Uncharted:GroundedDialogue"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE") ?? "false",
             ["FirstContact:Uncharted:EncounterDirector"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR") ?? "false",
             ["FirstContact:Uncharted:LocalExploration"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_LOCAL_EXPLORATION") ?? "false",
+            ["FirstContact:Uncharted:OmitProposalExamples"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_OMIT_PROPOSAL_EXAMPLES") ?? "false",
             ["FirstContact:Uncharted:ConsequentialPassages"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CONSEQUENTIAL_PASSAGES") ?? "false",
             ["FirstContact:Uncharted:ClueFollowUps"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CLUE_FOLLOWUPS") ?? "false",
             ["FirstContact:Uncharted:RouteAwareClues"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CLUE_ROUTE_AWARE") ?? "false"

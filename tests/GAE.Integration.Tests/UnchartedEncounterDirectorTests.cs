@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using GAE.Dashboard.Api.Services;
 using GAE.Engine.WorldForge;
 using Microsoft.Extensions.Configuration;
@@ -148,6 +149,46 @@ public sealed class UnchartedEncounterDirectorFixture() : UnchartedFixture(agend
 
 public sealed class UnchartedEncounterProposalTests
 {
+    [Fact]
+    public async Task OmittingAnExamplePreservesTheEstablishedWorldAndTheProposalContract()
+    {
+        const string example = "The tea trolley receives a bill for its floor space.";
+        var scene = new UnchartedScene(new UnchartedPlace("landing", "camp", "Survey Landing", "location",
+            example, "generated", []), 4, [], [], ["The clerk took the invoice to the landing."]);
+        var input = new UnchartedInput("search", "the counter", "Understated",
+            new("Dry", "Physical", "Warn first", "Quiet", "Surprise", "Offer a choice", example), scene,
+            [new("camp", "Survey Camp", "region", null)], [new("evidence", "Doors require local permission.")],
+            [new("gm-fact", "The clerk", "holds", "The invoice")], ["The audit started."],
+            ["encounter", "nothing"], ["Survey Camp", "Survey Landing"]);
+        var control = await RequestAsync(omitExamples: false);
+        var candidate = await RequestAsync(omitExamples: true);
+        var messages = control["messages"]!.AsArray();
+        var data = JsonNode.Parse(messages[1]!["content"]!.GetValue<string>())!;
+        Assert.Equal(example, data["personality"]!["examples"]!.GetValue<string>());
+        Assert.Equal(example, data["scene"]!["place"]!["description"]!.GetValue<string>());
+        data["personality"]!["examples"] = "";
+        messages[1]!["content"] = data.ToJsonString();
+        var candidateMessages = candidate["messages"]!.AsArray();
+        candidateMessages[1]!["content"] = JsonNode.Parse(candidateMessages[1]!["content"]!.GetValue<string>())!.ToJsonString();
+        Assert.True(JsonNode.DeepEquals(control, candidate));
+
+        async Task<JsonNode> RequestAsync(bool omitExamples)
+        {
+            using var transport = new CaptureProposalTransport();
+            using var client = new HttpClient(transport, disposeHandler: false);
+            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["FirstContact:Model:Endpoint"] = "http://127.0.0.1:1235/v1/chat/completions",
+                ["FirstContact:Model:Name"] = "original-scripted-corpus",
+                ["FirstContact:Uncharted:NarrativeMemory"] = "false",
+                ["FirstContact:Uncharted:OmitProposalExamples"] = omitExamples.ToString()
+            }).Build();
+            var model = new FirstContactModel(client, config, NullLogger<FirstContactModel>.Instance);
+            Assert.Equal("nothing", (await model.ProposeAsync(input, default)).Outcome);
+            return JsonNode.Parse(transport.RequestBody)!;
+        }
+    }
+
     [Theory]
     [InlineData("resident", "npc")]
     [InlineData("quiet", null)]

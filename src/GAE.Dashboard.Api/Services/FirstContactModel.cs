@@ -311,8 +311,10 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
             properties["access"]!["enum"] = JsonSerializer.SerializeToNode(new[] { "open" });
             properties["existingPlaceId"]!["maxLength"] = 0;
             exploration = LocalExplorationPrompt + "\n" + (observation ? ObservationPrompt : LocalInvestigationPrompt);
-            input = input with { Personality = input.Personality with { Examples = "" }, Landmarks = [], EstablishedPlaceNames = [] };
+            input = input with { Landmarks = [], EstablishedPlaceNames = [] };
         }
+        if (local || config.GetValue<bool>("FirstContact:Uncharted:OmitProposalExamples"))
+            input = input with { Personality = input.Personality with { Examples = "" } };
         var prompt = exploration + (memory ? NarrativeMemoryPrompt + localSearch : "") + (agendas ? AgendaPrompt : "")
             + dialoguePrompt + focus + sidePassage + clue;
         var data = memory ? input : input with { NarrativeMemory = null };

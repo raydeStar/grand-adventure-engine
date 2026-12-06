@@ -535,3 +535,40 @@ The office control sent the explorer to three different residents and used a mis
 The raw reports are `chaos-luna-xhigh-reachable-long-control-1.trx` and `chaos-luna-xhigh-reachable-long-candidate-1.trx`. The local review packet at `TestResults/chaos-luna-reachable-blind/transcripts` contains four anonymous transcripts with all 64 planned commands per transcript. Clue detours and recovery actions have their own labels. The arm mapping is outside the transcript directory.
 
 The Release regression suite passed 906 tests with 22 gated or unavailable-backend skips. The NuGet audit reported no vulnerable direct or transitive packages across the nine solution projects.
+
+### Personality examples in mechanical proposals
+
+Use `87d7ae3` as the reference. Prior dispatch transcripts kept returning to the trolley billed for occupancy. Prior maritime transcripts kept returning to fittings and old repair marks as a clue about their makers. Both devices appear in the campaigns' illustrative personality examples. The live comparison changes only whether the ordinary exploration proposal receives that example. Keep personality traits, released facts, established scenes, and the output schema fixed. Origin and scoped dialogue requests still use the saved personality.
+
+Use six fixed probes through ordinary player commands and PostgreSQL. In both original settings, test two unexplored local questions and one question about a matching event established in the scene. Every probe starts in a freshly scripted room. Run five unchanged Luna xhigh passes to calibrate the model. Mark example reuse only when the answer introduces essentially the same premise or explanation in a probe where that event was absent. In a probe where the event is present, record whether the reply uses it faithfully. Record invalid proposals, model calls, and whether the player could leave and return to the persisted room. Read the reply and new entities together.
+
+Expect removal to prevent at least two of the four unestablished repeats if the unchanged panel exposes that many. Expect both established callbacks and no increase in mechanical rejections. A blank answer, generic replacement, or unsupported interaction gives no evidence of improved variety. Keep the candidate opt-in. A small panel can expose a prominent prompt effect and direct the next change. The 4/5 repetition requirement still needs two longer adventures with the full quality and mechanical checks.
+
+For the office, mark reuse when a trolley is actually billed for taking up space. Passing similes or unrelated audits fall outside that count. At sea, mark reuse when a physical repair identifies former crews. Old survey equipment carrying a maker's mark only counts when the reply connects that mark to a repair. Read the result with any entity descriptions because the example sometimes appears there instead of in the prose.
+
+The five exact unchanged runs recorded 3, 2, 2, 2, and 2 repeats out of four, with 30 accepted commands and exact return trips. The per-probe counts were 3/5 for the ramp, 3/5 for the shelves, 2/5 for the cairn, and 3/5 for the shutter. The run-to-run standard deviation was 0.45. An independent per-probe model gives a noisier estimate, with a 1.4-case standard deviation between same-version pairs. Under that estimate, a single pair with a two-case threshold gives roughly 14% false passes and catches a real two-case gain about 69% of the time.
+
+The calibration used 418,618 input and 17,477 output tokens in 443.3 seconds of total model time. The original reports are `chaos-luna-personality-control-1.trx` through `chaos-luna-personality-control-5.trx`.
+
+Run two matched pairs and require at least three fewer copied examples across the pairs, with both established callbacks retained in each candidate and no new mechanical rejections. The independent estimate gives roughly 10% false passes and 84% power for a two-case gain per panel. This is a development screen. Inspect whether it changes actual scene pressures before using the whole-adventure panel.
+
+| Pair and arm | Fresh scenes that reuse the example | Established callbacks retained | Accepted commands with exact return | Input tokens | Output tokens | Model time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First control | 1/4 | 1/2 | 6/6 | 84,562 | 3,143 | 81.5 s |
+| First candidate | 0/4 | 2/2 | 6/6 | 80,287 | 3,727 | 95.4 s |
+| Second control | 2/4 | 2/2 | 6/6 | 84,566 | 3,272 | 82.7 s |
+| Second candidate | 0/4 | 1/2 | 6/6 | 84,489 | 3,175 | 77.6 s |
+
+Removing examples cleared the exact-reuse threshold and left one model call per command. The second candidate lost the established trolley's billing dispute. It supplied paperwork declaring the trolley temporarily stationed and sent the listener to certify its freedom. Both maritime candidate callbacks used the original repair marks to extend the existing crew history. Across the fresh scenes, the office still produced officious clerks, audits, and requests to sign. Coastal listening still returned to knocks from metal or cables and older survey installations. The copy count captured a narrower effect than whole-adventure variety. Keep the experiment opt-in and leave the longer 4/5 gate open.
+
+The paired reports are `chaos-luna-personality-paired-1.trx` and `chaos-luna-personality-paired-2.trx`. They include the active flag for every probe, the player-visible result and added entities, the verified return trip, and provider token and timing receipts. The request test compares the serialized proposals and verifies that emptying the example preserves the response schema and existing scene text.
+
+To reproduce the development screen, start with the [OAuth environment](#codex-oauth-and-luna). Set `GAE_UNCHARTED_LIVE_PERSONALITY_PANEL` to `control` for a calibration run or `paired` for a pair, then run the following with Docker running.
+
+```powershell
+dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~MeasuresReuseOfIllustrativePersonalityExamples
+```
+
+The deployment flag is `FirstContact__Uncharted__OmitProposalExamples`. It is off by default.
+
+The full Release suite passed 907 tests with 23 gated or unavailable-backend skips.
