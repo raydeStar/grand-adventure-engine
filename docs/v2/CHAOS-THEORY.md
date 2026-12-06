@@ -412,3 +412,28 @@ To demonstrate discovery, presentation, and recovery on the dashboard with the o
 $env:FirstContact__Uncharted__ClueFollowUps = 'true'
 pwsh -NoProfile -File scripts/test-first-contact.ps1 -Uncharted -Scripted
 ```
+
+### Long adventures with clue follow-ups
+
+Use `2508c2f` as the product reference. Run the same 64 planned commands in each of the department and maritime settings on a single build. All rooms and residents come from ordinary generation. Use Codex OAuth Luna xhigh in both arms, with the route director and scoped dialogue on and memory, agendas, local exploration, and side passages off. Toggle only clue follow-ups. Preserve the combat recovery policy. After a leg's ordinary return or reassessment, the explorer may act on an open clue if the resident is within two known, open edges and the explorer can return by known, open edges. Pursue at most three distinct clues per adventure. Keep these detours separate from the 64 planned commands and from fight recovery. A detour must use the discovered graph and confirmed clue action without adding a model call. Count interpretations and exact returns from those detours separately.
+
+Predict at least two distinct clues discovered, confirmed and returned from in each candidate adventure, with none in the control. The short paired runs make delivery plausible, while the earlier long side-passage result shows why the ordinary-play check is necessary. The comparison must also preserve mechanical correctness and reach the original 4/5 repetition target in both settings. Review the four anonymous transcripts with the same six-dimension rubric. This development pair can show whether the feature surfaces and whether the scores warrant further testing. It cannot establish a reproducible improvement in long-form quality.
+
+The scripted PostgreSQL rehearsal attempted all 128 planned turns. Both settings found seven clues, confirmed three, and returned after all three in nine additional commands per setting. For the live comparison, start with the [OAuth environment](#codex-oauth-and-luna) and run the following with Docker running. The first comparison ran the candidate first.
+
+```powershell
+$env:GAE_UNCHARTED_LIVE_TRANSPORT = 'schema'
+$env:GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR = 'true'
+$env:GAE_UNCHARTED_LIVE_LOCAL_EXPLORATION = 'false'
+$env:GAE_UNCHARTED_LIVE_CONSEQUENTIAL_PASSAGES = 'false'
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+dotnet build tests/GAE.Integration.Tests -c Release
+if ($LASTEXITCODE) { throw 'The benchmark build failed.' }
+foreach ($enabled in @('true', 'false')) {
+    $env:GAE_UNCHARTED_LIVE_CLUE_FOLLOWUPS = $enabled
+    dotnet test tests/GAE.Integration.Tests -c Release --no-build `
+        --filter 'FullyQualifiedName~RunsTwoClueAdventures' `
+        --logger "trx;LogFileName=chaos-clues-$stamp-$enabled.trx"
+    if ($LASTEXITCODE) { throw "The benchmark with clues=$enabled failed." }
+}
+```

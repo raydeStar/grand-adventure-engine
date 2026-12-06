@@ -3,16 +3,50 @@ using System.Net.Http.Json;
 using GAE.Discord;
 using GAE.Engine.WorldForge;
 using Microsoft.Extensions.DependencyInjection;
+using Xunit.Abstractions;
 using static GAE.Integration.Tests.SidePassagePanel;
 
 namespace GAE.Integration.Tests;
 
-public sealed class UnchartedClueTests(UnchartedClueFixture host) : IClassFixture<UnchartedClueFixture>
+public sealed class UnchartedClueTests(UnchartedClueFixture host, ITestOutputHelper output) : IClassFixture<UnchartedClueFixture>
 {
     private const string Resident = "Keeper Iona";
     private const string Artifact = "Folded weather tag";
     private const string Answer = "The three cuts came from a late crossing during the spring survey.";
     private const string Search = "search beneath the low shelf";
+
+    [Fact]
+    public async Task RehearsesTheLongAdventuresWithThreeClueDetoursPerSetting()
+    {
+        host.Explorer.ProposalSelector = input =>
+        {
+            if (input.Action == "follow")
+                return new("location", $"Scene at {input.Target}", "A surveyor waits at a junction.", "open", "",
+                    [new("npc", $"Surveyor from {input.Target}", "The surveyor recognizes dated survey slips.")]);
+            if (input.Action == "search" && input.KnownResidents is { Count: > 0 } residents)
+            {
+                var artifact = $"Slip from {input.Scene.Place.Name}";
+                return new("encounter", "", $"You find {artifact}.", "open", "",
+                    [new("object", artifact, "The slip has a faint date.")],
+                    Clue: new(artifact, residents[0].Id, "That faint date marks the first time the route was surveyed."));
+            }
+            return input.Dialogue is not null
+                ? new("encounter", "", "The surveyor examines the path.", "open", "", [])
+                : new("nothing", "", "There is nothing else immediately visible.", "open", "", []);
+        };
+
+        var runs = await UnchartedLiveTests.RunLongAdventuresAsync(host, usage: null, output, combatAware: true, pursueClues: true);
+
+        Assert.All(runs, run =>
+        {
+            Assert.True(run.Found >= 3);
+            Assert.Equal(3, run.Attempted);
+            Assert.Equal(3, run.Confirmed);
+            Assert.Equal(3, run.Returned);
+            Assert.Equal(9, run.Actions);
+            Assert.Equal(0, run.MissedReturns);
+        });
+    }
 
     [Fact]
     public async Task AFoundClueSupportsOneSharedInterpretationAfterReturningAndRestarting()

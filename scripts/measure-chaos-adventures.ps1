@@ -9,7 +9,7 @@ foreach ($report in $Reports) {
     $path = (Resolve-Path -LiteralPath $report).Path
     [xml] $xml = Get-Content -LiteralPath $path -Raw
     $tests = @($xml.TestRun.Results.UnitTestResult |
-        Where-Object { $_.testName -match 'RunsTwo(DiverseLong|CombatAware|Consequential)Adventures$' })
+        Where-Object { $_.testName -match 'RunsTwo(DiverseLong|CombatAware|Consequential|Clue)Adventures$' })
     if ($tests.Count -ne 1 -or $tests[0].outcome -ne 'Passed') {
         throw "Expected one completed adventure result in $path"
     }
@@ -18,6 +18,7 @@ foreach ($report in $Reports) {
     foreach ($setting in 'dispatch', 'soundings') {
         $turns = @($lines -match "^ADVENTURE-TURN $setting ")
         $recovery = @($lines -match "^ADVENTURE-RECOVERY $setting ")
+        $followUps = @($lines -match "^ADVENTURE-FOLLOWUP $setting ")
         $headlines = @($lines -match "^ADVENTURE $setting ")
         if ($turns.Count -ne 64 -or $headlines.Count -ne 1) {
             throw "Expected 64 planned turns and one summary for $setting in $path"
@@ -31,6 +32,9 @@ foreach ($report in $Reports) {
         $rejected = @($outcomes -match '^rejected ').Count
         if ($summary.attempts -ne $turns.Count -or $summary.commits -ne $turns.Count - $rejected) {
             throw "The turn outcomes do not match the $setting summary in $path"
+        }
+        if ([int] $summary.clue_actions -ne $followUps.Count) {
+            throw "The clue turns do not match the $setting summary in $path"
         }
         $calls = @($lines -match "^ADVENTURE-USAGE $setting ")
         $sensoryTurns = @($turns -match '^ADVENTURE-TURN [^|]+ \| [^|]+ \| [^|]+ \| (Listen|Read) ')
@@ -60,6 +64,13 @@ foreach ($report in $Reports) {
             SuccessfulDialogueChecks = $summary.successful_dialogue_checks
             SideEntries = $summary.side_entries
             SideReturns = $summary.side_returns
+            CluesFound = [int] $summary.clues_found
+            CluesAttempted = [int] $summary.clue_attempts
+            CluesConfirmed = [int] $summary.clues_confirmed
+            ClueReturns = [int] $summary.clue_returns
+            ClueMissedReturns = [int] $summary.clue_missed_returns
+            ClueActions = $followUps.Count
+            ClueActionsRejected = @($followUps -match ' \| rejected \d+ \| ').Count
             RecoveryAttempts = $recovery.Count
             UnfinishedFights = $summary.unfinished_fights
             ModelCallsWithLog = $calls.Count

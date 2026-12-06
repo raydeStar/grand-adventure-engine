@@ -335,27 +335,36 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
     }
 
     [UnchartedLiveFact]
-    public Task RunsTwoDiverseLongAdventures() => RunLongAdventuresAsync(combatAware: false);
+    public Task RunsTwoDiverseLongAdventures() => RunLongAdventuresAsync(host, host.Usage, output, combatAware: false);
 
     [UnchartedLiveFact]
-    public Task RunsTwoCombatAwareAdventures() => RunLongAdventuresAsync(combatAware: true);
+    public Task RunsTwoCombatAwareAdventures() => RunLongAdventuresAsync(host, host.Usage, output, combatAware: true);
 
     [UnchartedLiveFact]
-    public Task RunsTwoConsequentialAdventures() => RunLongAdventuresAsync(combatAware: true, pursuePassages: true);
+    public Task RunsTwoConsequentialAdventures() => RunLongAdventuresAsync(host, host.Usage, output, combatAware: true, pursuePassages: true);
 
-    private async Task RunLongAdventuresAsync(bool combatAware, bool pursuePassages = false)
+    [UnchartedLiveFact]
+    public Task RunsTwoClueAdventures() => RunLongAdventuresAsync(host, host.Usage, output, combatAware: true, pursueClues: true);
+
+    internal sealed record ClueRun(int Found, int Attempted, int Confirmed, int Returned, int Actions, int MissedReturns);
+    private enum AdventureTurn { Planned, CombatRecovery, FollowUp }
+
+    internal static async Task<ClueRun[]> RunLongAdventuresAsync(GaeWebApplicationFactory host, ContactUsageLog? usage,
+        ITestOutputHelper output, bool combatAware, bool pursuePassages = false, bool pursueClues = false)
     {
         using var gm = host.CreateAdminClient();
         using var player = host.CreateUserClient();
         FirstContactPanel.EnableWrites(gm, player);
-        await RunAdventureAsync("dispatch", OfficeAdventure, maritime: false);
-        await RunAdventureAsync("soundings", MaritimeAdventure, maritime: true);
+        if (pursueClues)
+            output.WriteLine($"ADVENTURE-CONFIG clue_followups={host.Services.GetRequiredService<IUnchartedModel>().ClueFollowUpsEnabled}");
+        return [await RunAdventureAsync("dispatch", OfficeAdventure, maritime: false),
+            await RunAdventureAsync("soundings", MaritimeAdventure, maritime: true)];
 
-        async Task RunAdventureAsync(string label, AdventureLeg[] legs, bool maritime)
+        async Task<ClueRun> RunAdventureAsync(string label, AdventureLeg[] legs, bool maritime)
         {
             var campaign = $"chaos-{label}";
             await PrepareAsync(gm, campaign, maritime);
-            var usageStart = host.Usage.Samples.Count;
+            var usageStart = usage?.Samples.Count ?? 0;
             var clock = Stopwatch.StartNew();
             var attempts = 0;
             var committed = 0;
@@ -374,6 +383,13 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
             var attemptedGates = new HashSet<string>(StringComparer.Ordinal);
             var sideEntries = 0;
             var sideReturns = 0;
+            var knownPlaces = new Dictionary<string, UnchartedScene>(StringComparer.Ordinal);
+            var clueDiscoveries = new HashSet<string>(StringComparer.Ordinal);
+            var clueAttempts = new HashSet<string>(StringComparer.Ordinal);
+            var clueConfirmations = 0;
+            var clueReturns = 0;
+            var clueActions = 0;
+            var clueMissedReturns = 0;
             var journalStart = (await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(player, $"{campaign}/uncharted/journal")).Length;
             foreach (var leg in legs)
             {
@@ -434,16 +450,84 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
                 {
                     await Send("reassess", "Trace the path of " + leg.Observation + " from here.");
                 }
+
+                if (pursueClues && clueAttempts.Count < 3)
+                    await FollowClueAsync();
             }
 
             var journal = await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(player, $"{campaign}/uncharted/journal");
-            output.WriteLine($"ADVENTURE {label} attempts={attempts} commits={committed} returns={exactReturns} missed_returns={missedReturns} rolls={rolls} agendas={resolvedAgendas} journal_start={journalStart} journal_end={journal.Length} wall_ms={clock.ElapsedMilliseconds} blocked={blocked} recovery_attempts={recoveryAttempts} recovery_commits={recoveryCommits} recovery_rolls={recoveryRolls} unfinished_fights={unfinishedFights} dialogue_attempts={dialogueAttempts} successful_dialogue_checks={successfulDialogueChecks} side_entries={sideEntries} side_returns={sideReturns}");
-            foreach (var sample in host.Usage.Samples.Skip(usageStart))
+            output.WriteLine($"ADVENTURE {label} attempts={attempts} commits={committed} returns={exactReturns} missed_returns={missedReturns} rolls={rolls} agendas={resolvedAgendas} journal_start={journalStart} journal_end={journal.Length} wall_ms={clock.ElapsedMilliseconds} blocked={blocked} recovery_attempts={recoveryAttempts} recovery_commits={recoveryCommits} recovery_rolls={recoveryRolls} unfinished_fights={unfinishedFights} dialogue_attempts={dialogueAttempts} successful_dialogue_checks={successfulDialogueChecks} side_entries={sideEntries} side_returns={sideReturns} clues_found={clueDiscoveries.Count} clue_attempts={clueAttempts.Count} clues_confirmed={clueConfirmations} clue_returns={clueReturns} clue_actions={clueActions} clue_missed_returns={clueMissedReturns}");
+            foreach (var sample in usage?.Samples.Skip(usageStart) ?? [])
                 output.WriteLine($"ADVENTURE-USAGE {label} {sample}");
             Assert.Equal(64, attempts);
+            return new ClueRun(clueDiscoveries.Count, clueAttempts.Count, clueConfirmations, clueReturns, clueActions, clueMissedReturns);
 
-            Task<UnchartedScene> Look()
-                => FirstContactPanel.GetAsync<UnchartedScene>(player, $"{campaign}/uncharted/scene");
+            async Task<UnchartedScene> Look()
+            {
+                var scene = await FirstContactPanel.GetAsync<UnchartedScene>(player, $"{campaign}/uncharted/scene");
+                if (pursueClues)
+                {
+                    knownPlaces[scene.Place.Id] = scene;
+                    foreach (var clue in scene.FollowUps ?? [])
+                        clueDiscoveries.Add(clue.Command);
+                }
+                return scene;
+            }
+
+            async Task FollowClueAsync()
+            {
+                var start = await Look();
+                foreach (var clue in start.FollowUps ?? [])
+                {
+                    if (clue.Confirmed || clueAttempts.Contains(clue.Command))
+                        continue;
+                    var destinations = knownPlaces.Values.Where(scene => scene.Place.Name == clue.Place).Take(2).ToArray();
+                    if (destinations.Length != 1)
+                        continue;
+                    var residentPlace = destinations[0].Place.Id;
+                    var outward = KnownCluePath(knownPlaces, start.Place.Id, residentPlace);
+                    var back = KnownCluePath(knownPlaces, residentPlace, start.Place.Id);
+                    if (outward is null || back is null)
+                        continue;
+
+                    clueAttempts.Add(clue.Command);
+                    var beforeUsage = usage?.Samples.Count;
+                    var reached = await WalkCluePathAsync(outward);
+                    var atResident = await Look();
+                    var option = atResident.FollowUps?.FirstOrDefault(item => item is { Here: true, Confirmed: false }
+                        && item.Command == clue.Command);
+                    var confirmed = reached && atResident.Place.Id == residentPlace && option is not null &&
+                        await Send("present clue", option.Command, AdventureTurn.FollowUp) is { Outcome: "encounter", SceneId: var at }
+                        && at == residentPlace && (await Look()).FollowUps?.Any(item => item.Command == option.Command && item.Confirmed) == true;
+                    if (confirmed)
+                        clueConfirmations++;
+
+                    var current = await Look();
+                    var returnPath = KnownCluePath(knownPlaces, current.Place.Id, start.Place.Id);
+                    if (returnPath is not null && await WalkCluePathAsync(returnPath) && (await Look()).Place.Id == start.Place.Id)
+                    {
+                        if (confirmed)
+                            clueReturns++;
+                    }
+                    else
+                        clueMissedReturns++;
+                    Assert.Equal(beforeUsage, usage?.Samples.Count);
+                    return;
+                }
+            }
+
+            async Task<bool> WalkCluePathAsync(IReadOnlyList<UnchartedPassage> path)
+            {
+                foreach (var step in path)
+                {
+                    var current = await Look();
+                    if (!current.Passages.Any(edge => IsKnownOpen(edge) && edge.Name == step.Name && edge.DestinationId == step.DestinationId) ||
+                        await Send("follow clue", "go " + step.Name, AdventureTurn.FollowUp) is not { Outcome: "arrived", SceneId: var id } ||
+                        id != step.DestinationId)
+                        return false;
+                }
+                return true;
+            }
 
             async Task PursuePassageAsync(AdventureLeg leg, UnchartedScene arrived, UnchartedPassage entryReturn, UnchartedPassage lead)
             {
@@ -498,23 +582,27 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
                     var canRetreat = scene.Passages.Any(passage =>
                         passage.DestinationId is not null && passage.Access == "open" && !passage.Blocked);
                     var retreat = canRetreat && (sheet.Hp * 3 <= sheet.MaxHp || attempt == responseLimit);
-                    var resolved = await Send("combat", retreat ? "flee" : $"attack {opponent}", recovery: true);
+                    var resolved = await Send("combat", retreat ? "flee" : $"attack {opponent}", AdventureTurn.CombatRecovery);
                     if (resolved is not null && resolved.Outcome != "blocked")
                         outcome = resolved.Outcome;
                 }
                 if (outcome == "defeated")
-                    await Send("combat", "recover", recovery: true);
+                    await Send("combat", "recover", AdventureTurn.CombatRecovery);
                 if (outcome == "combat")
                     unfinishedFights++;
             }
 
-            async Task<UnchartedResult?> Send(string beat, string text, bool recovery = false)
+            async Task<UnchartedResult?> Send(string beat, string text, AdventureTurn kind = AdventureTurn.Planned)
             {
                 var before = await Look();
                 var turn = new UnchartedTurn(Guid.NewGuid(), before.Place.Id, before.Version, text);
                 using var response = await player.PostAsJsonAsync(FirstContactPanel.Route($"{campaign}/uncharted/turns"), turn);
-                var index = recovery ? ++recoveryAttempts : ++attempts;
-                var entry = recovery ? "ADVENTURE-RECOVERY" : "ADVENTURE-TURN";
+                var (entry, index) = kind switch
+                {
+                    AdventureTurn.CombatRecovery => ("ADVENTURE-RECOVERY", ++recoveryAttempts),
+                    AdventureTurn.FollowUp => ("ADVENTURE-FOLLOWUP", ++clueActions),
+                    _ => ("ADVENTURE-TURN", ++attempts)
+                };
                 var dialogue = text.StartsWith("Ask ", StringComparison.Ordinal) ||
                     text.StartsWith("Negotiate ", StringComparison.Ordinal);
                 if (dialogue)
@@ -534,12 +622,12 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
                 if (before.Place.Id != after.Place.Id && after.Place.EncounterFocus is { } focus &&
                     placesWithFocus.Add(after.Place.Id))
                     output.WriteLine($"ADVENTURE-FOCUS {label} {attempts:D2} | {focus} | {after.Place.Name}");
-                if (recovery)
+                if (kind == AdventureTurn.CombatRecovery)
                 {
                     recoveryCommits++;
                     recoveryRolls += result.Rolls?.Count ?? 0;
                 }
-                else
+                else if (kind == AdventureTurn.Planned)
                 {
                     committed++;
                     rolls += result.Rolls?.Count ?? 0;
@@ -562,6 +650,30 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
 
         static UnchartedEntity? Release(UnchartedScene scene)
             => First(scene, entity => entity.Kind == "feature" && !entity.Active && entity.Name.StartsWith("Release for ", StringComparison.Ordinal));
+    }
+
+    private static bool IsKnownOpen(UnchartedPassage passage)
+        => passage is { Blocked: false, Access: "open", DestinationId: not null };
+
+    private static IReadOnlyList<UnchartedPassage>? KnownCluePath(IReadOnlyDictionary<string, UnchartedScene> places,
+        string from, string destination)
+    {
+        if (from == destination)
+            return [];
+        var open = places[from].Passages.Where(IsKnownOpen).OrderBy(passage => passage.Name, StringComparer.Ordinal).ToArray();
+        var direct = open.FirstOrDefault(passage => passage.DestinationId == destination);
+        if (direct is not null)
+            return [direct];
+
+        foreach (var first in open)
+        {
+            if (!places.TryGetValue(first.DestinationId!, out var middle))
+                continue;
+            var second = middle.Passages.FirstOrDefault(passage => IsKnownOpen(passage) && passage.DestinationId == destination);
+            if (second is not null)
+                return [first, second];
+        }
+        return null;
     }
 
     [UnchartedLiveFact]
@@ -722,7 +834,8 @@ public sealed class UnchartedLiveFixture : GaeWebApplicationFactory
             ["FirstContact:Uncharted:GroundedDialogue"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE") ?? "false",
             ["FirstContact:Uncharted:EncounterDirector"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR") ?? "false",
             ["FirstContact:Uncharted:LocalExploration"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_LOCAL_EXPLORATION") ?? "false",
-            ["FirstContact:Uncharted:ConsequentialPassages"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CONSEQUENTIAL_PASSAGES") ?? "false"
+            ["FirstContact:Uncharted:ConsequentialPassages"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CONSEQUENTIAL_PASSAGES") ?? "false",
+            ["FirstContact:Uncharted:ClueFollowUps"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_CLUE_FOLLOWUPS") ?? "false"
         }));
         builder.ConfigureLogging(logging => logging.AddProvider(Usage));
         builder.ConfigureServices(services =>
