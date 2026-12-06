@@ -15,3 +15,46 @@ Reproduce the browser cases with [the harbor demonstration](GREAT-LIBRARY.md).
 ## Browser baseline
 
 The legacy Co-DM disconnect timeouts and the unrelated dashboard screenshot differences are documented in the [browser baseline](TEST-BASELINE.md). This verification ran the two new Great Library cases. Their result applies to the First Contact import, review, exploration, and restart flow exercised here.
+
+## Edited-corpus benchmark
+
+The Hearthwater Survey development corpus and the Ash Orchard holdout contain ten original documents with 202 annotated claims across separate campaigns. The source sets include overlapping aliases, competing fact sources, release-gated minutes, restricted notes, a mechanical reference, and a fictional prompt-injection decoy. Both campaigns are populated before leakage probes, and the same player is enrolled in both. The benchmark reports exact claim tuples and counts misses and unexpected claims. Citation accuracy measures exact quoted ranges and source-revision hashes in the extracted text.
+
+| Initial extraction run | Exact matches / returned | Exact matches / gold | Exact citations | Contradiction views | Initial model calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Scripted Hearthwater | 101/101 | 101/101 | 101/101 | 2 | Scripted |
+| Scripted Ash Orchard | 101/101 | 101/101 | 101/101 | 2 | Scripted |
+| Qwen 9B Hearthwater | 28/58 | 28/101 | 58/58 | 0 | 102 |
+| Qwen 9B Ash Orchard | 28/57 | 28/101 | 57/57 | 0 | 102 |
+
+The first live run used local Qwen 3.5 9B Q4_K_S, 8,192 context, seed 17, temperature zero, and reasoning effort none. The 204 calls used 57,621 input and 10,259 output tokens. Import elapsed time was 53.7 s and 54.2 s respectively, including worker scheduling. Model p50 was 672 ms and p95 was 788 ms. The panel allocated approximately 210 MB in the application and test process and grew the tracked PostgreSQL archive relations by 688,128 bytes. These figures exclude model-server allocations. A reimport reused 97/97 compiled segments in each campaign.
+
+The scripted run exercised both positive disclosure checks per campaign after the release point and grant changed. Neither corresponding claim matched the gold tuple in the first live run, so the live run could not establish that those facts were retrievable after release. Neither arm returned the injection decoy or leaked a claim in the pre-release and cross-campaign probes. The scripted exact-name and alias panel gave both search modes 48/48 top-five hits. The first live extraction supplied enough approved evidence for 24/48 in both modes. Ranking cannot recover claims that never reached review.
+
+### Section batching experiment
+
+Combining adjacent short paragraphs within each section reduced the two corpora from 204 initial calls to 32. Including the two incremental updates, the run used 34 calls, 11,746 input tokens, and 10,822 output tokens. Initial import elapsed time was 46.6 s for Hearthwater and 47.7 s for Ash Orchard. Exact extraction dropped to 26/101 and 22/101, and the exact retrieval panel dropped to 7/48 top-five hits. All 150 returned citations still matched their source. The loss in grounded retrieval outweighed the lower call count. The tested code returned to paragraph segmentation.
+
+The benchmark also supports a separate paraphrase screen. The optional embedding and reciprocal-rank fusion arms embed the same player-eligible claims on loopback after applying the production permission filter. They compare relevance and cost alongside PostgreSQL's two rankers. The embedding arm is an evaluation tool. [Local embedding API](https://lmstudio.ai/docs/developer/openai-compat/embeddings) · [Nomic model card](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5)
+
+| Paraphrase ranker with reviewed scripted claims | Hearthwater top five | Ash Orchard top five | Mean reciprocal rank across corpora |
+| --- | ---: | ---: | ---: |
+| Simple term ranking | 4/6 | 4/6 | 0.439 |
+| Stemmed full-text ranking | 3/6 | 2/6 | 0.347 |
+| Nomic cosine similarity | 6/6 | 6/6 | 0.917 |
+| Nomic plus full-text fusion | 6/6 | 6/6 | 0.787 |
+
+The CPU embedding endpoint indexed 98 eligible claims per corpus in 557 ms and 454 ms. It embedded each six-query batch in 30 ms and 26 ms. The corresponding lexical batches took 24 ms and 21 ms end to end against PostgreSQL. The embedding comparison uses complete scripted evidence and a small query panel. Keep the production term ranker while gathering a larger panel with comparable live extraction coverage.
+
+```powershell
+dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~MeasuresEditedCorpusWithScriptedExtraction --logger 'console;verbosity=detailed'
+lms load text-embedding-nomic-embed-text-v1.5 --identifier gae-library-nomic --gpu off --context-length 1024 --yes
+$env:GAE_LIBRARY_EMBED_ENDPOINT = 'http://127.0.0.1:1235/v1/embeddings'
+$env:GAE_LIBRARY_EMBED_MODEL = 'gae-library-nomic'
+dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~MeasuresEditedCorpusWithScriptedExtraction --logger 'console;verbosity=detailed'
+Remove-Item Env:GAE_LIBRARY_EMBED_ENDPOINT,Env:GAE_LIBRARY_EMBED_MODEL
+$env:GAE_FIRST_CONTACT_LIVE_ENDPOINT = 'http://127.0.0.1:1235/v1/chat/completions'
+$env:GAE_FIRST_CONTACT_LIVE_MODEL = 'dungeon-speaks-qwen9b'
+$env:GAE_FIRST_CONTACT_REASONING_EFFORT = 'none'
+dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~MeasuresEditedCorpusWithLiveExtraction --logger 'console;verbosity=detailed'
+```

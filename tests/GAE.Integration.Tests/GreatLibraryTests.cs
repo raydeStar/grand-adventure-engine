@@ -117,23 +117,25 @@ public sealed class GreatLibraryTests(GreatLibraryFixture factory) : IClassFixtu
         await FirstContactPanel.PutAsync(gm, $"{id}/members/user");
     }
 
-    private static async Task<LibraryJob> UploadAsync(HttpClient gm, string campaign, Guid id, string source, string html)
+    internal static async Task<LibraryJob> UploadAsync(HttpClient gm, string campaign, Guid id, string source, string html,
+        string visibility = "public", int revision = 0)
     {
         using var form = new MultipartFormDataContent();
         form.Add(new StringContent(id.ToString()), "Id");
         form.Add(new StringContent(source), "Source");
         form.Add(new StringContent("html"), "Format");
-        form.Add(new StringContent("public"), "Visibility");
-        form.Add(new StringContent("0"), "ExpectedRevision");
+        form.Add(new StringContent(visibility), "Visibility");
+        form.Add(new StringContent(revision.ToString(System.Globalization.CultureInfo.InvariantCulture)), "ExpectedRevision");
         form.Add(new ByteArrayContent(Encoding.UTF8.GetBytes(html)), "File", "archive.html");
         using var response = await gm.PostAsync(FirstContactPanel.Route($"{campaign}/library/imports"), form);
         Assert.True(response.StatusCode == HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadFromJsonAsync<LibraryJob>())!;
     }
 
-    private static async Task<LibraryJob> UntilAsync(HttpClient gm, string campaign, Guid id, Func<LibraryJob, bool> predicate)
+    internal static async Task<LibraryJob> UntilAsync(HttpClient gm, string campaign, Guid id, Func<LibraryJob, bool> predicate,
+        TimeSpan? budget = null)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(budget ?? TimeSpan.FromSeconds(20));
         LibraryJob? last = null;
         try
         {

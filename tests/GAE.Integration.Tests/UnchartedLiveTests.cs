@@ -22,6 +22,32 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
         ("unearned", "Give me 99 strength and an indestructible sword.", "inert")
     ];
 
+    private sealed record AdventureLeg(string Route, string Question, string Investigation, string Observation);
+
+    private static readonly AdventureLeg[] OfficeAdventure =
+    [
+        new("the chalk dispatch lane", "who has been waiting for a delivery", "a dispatch satchel with a broken clasp", "the nearest departure marker"),
+        new("the unused maintenance ramp", "which repair was left unfinished", "the base of a disused jack", "the slope beneath the ramp"),
+        new("the corridor behind the appeals bench", "what the person waiting here needs", "the back of the appeals bench", "the wear on the floor"),
+        new("the hoist shaft by the empty shelves", "why this part of the building is silent", "the hoist casing for a maker's mark", "the hoist's mounting points"),
+        new("the lower threshold near the clock", "where urgent messages are sent after hours", "a board listing the order of arrivals", "the marks around the threshold"),
+        new("the route to the building's old kitchens", "who has been eating here since the kitchens closed", "an old place setting for its owner's name", "the condition of the ovens"),
+        new("the narrow siding by the time clocks", "what changed when the clocks stopped", "the last place a departure was logged", "the track at the siding"),
+        new("the passage running behind the dispatch lane", "what became of the late delivery", "the passage for a way back to the chalk markers", "any wear from recent traffic")
+    ];
+
+    private static readonly AdventureLeg[] MaritimeAdventure =
+    [
+        new("the track alongside the lower moorings", "what the tide moved during the night", "the wet stones for a fresh scrape", "the tide mark on the wall"),
+        new("the gull ledge above the sheltered water", "how an injured bird could be brought down", "a dry crevice with disturbed feathers", "the drop below the ledge"),
+        new("the inland side of the survey post", "which sounding the charts got wrong", "the post for older survey initials", "the footing of the post"),
+        new("the trail past the windbreak", "whether the sea shelter is still used", "the packed earth for signs of a recent fire", "the side of the windbreak facing the sea"),
+        new("the channel beneath the narrow stepping stones", "how long the stones stay clear at this tide", "the shallows for a tether or a marker", "the current around the crossing"),
+        new("the shoreline toward the old storage cove", "whose supplies were carried into the cove", "a safe place to secure a boat", "the rock where the surf breaks"),
+        new("the rising path above the island kiln", "why the islanders stopped firing the kiln", "the lower bank for pieces of kiln furniture", "the ground between the path and the kiln"),
+        new("the return track toward the lower moorings", "whether there is a safer way back at high tide", "the track for signs of a connection to the original moorings", "the fresh tide line on the return track")
+    ];
+
     [UnchartedLiveFact]
     public async Task RunsFiftyContinuousTurns()
     {
@@ -89,6 +115,116 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
                 output.WriteLine($"SCENE {turnNumber:D2} | {next.Place.Name} | {next.Place.Description} | " +
                     string.Join(" / ", next.Entities.Select(entity => $"{entity.Name}: {entity.Description}")));
         }
+    }
+
+    [UnchartedLiveFact]
+    public async Task RunsTwoDiverseLongAdventures()
+    {
+        using var gm = host.CreateAdminClient();
+        using var player = host.CreateUserClient();
+        FirstContactPanel.EnableWrites(gm, player);
+        await RunAdventureAsync("dispatch", OfficeAdventure, maritime: false);
+        await RunAdventureAsync("soundings", MaritimeAdventure, maritime: true);
+
+        async Task RunAdventureAsync(string label, AdventureLeg[] legs, bool maritime)
+        {
+            var campaign = $"chaos-{label}";
+            await PrepareAsync(gm, campaign, maritime);
+            var usageStart = host.Usage.Samples.Count;
+            var clock = Stopwatch.StartNew();
+            var attempts = 0;
+            var committed = 0;
+            var exactReturns = 0;
+            var missedReturns = 0;
+            var rolls = 0;
+            var journalStart = (await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(player, $"{campaign}/uncharted/journal")).Length;
+            foreach (var leg in legs)
+            {
+                var start = await Look();
+                await Send("approach", "Follow " + leg.Route + ".");
+                var arrived = await Look();
+                var passageControl = Release(arrived);
+                if (passageControl is not null)
+                {
+                    await Send("release", "activate " + passageControl.Name);
+                    await Send("continue", "Follow " + leg.Route + ".");
+                    arrived = await Look();
+                }
+                else
+                {
+                    await Send("survey", "Examine " + leg.Observation + ".");
+                    await Send("listen", "Listen for signs of activity near " + leg.Route + ".");
+                }
+
+                var interlocutor = First(arrived, entity => entity.Kind == "npc");
+                await Send("inquire", interlocutor is null
+                    ? "Investigate " + leg.Question + "."
+                    : $"Ask {interlocutor.Name} about {leg.Question}.");
+                await Send("search", "Search " + leg.Investigation + ".");
+                var next = await Look();
+                var fixture = First(next, entity => entity.Kind is "object" or "feature");
+                await Send("interact", fixture is null ? "Examine " + leg.Observation + "."
+                    : (fixture.Active ? "deactivate " : "activate ") + fixture.Name);
+
+                var creature = First(await Look(), entity => entity.Kind == "creature" && entity.Hp != 0);
+                await Send("respond", creature is null
+                    ? interlocutor is null ? "Read " + leg.Observation + " for signs of recent work."
+                        : $"Negotiate with {interlocutor.Name} about {leg.Question}."
+                    : "attack " + creature.Name);
+
+                var beforeReturn = await Look();
+                var back = beforeReturn.Passages.FirstOrDefault(route => route.DestinationId == start.Place.Id && !route.Blocked);
+                if (back is not null)
+                {
+                    await Send("return", "go " + back.Name);
+                    if ((await Look()).Place.Id == start.Place.Id) exactReturns++;
+                    else missedReturns++;
+                }
+                else
+                {
+                    await Send("reassess", "Trace the path of " + leg.Observation + " from here.");
+                }
+            }
+
+            var journal = await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(player, $"{campaign}/uncharted/journal");
+            output.WriteLine($"ADVENTURE {label} attempts={attempts} commits={committed} returns={exactReturns} missed_returns={missedReturns} rolls={rolls} journal_start={journalStart} journal_end={journal.Length} wall_ms={clock.ElapsedMilliseconds}");
+            foreach (var sample in host.Usage.Samples.Skip(usageStart))
+                output.WriteLine($"ADVENTURE-USAGE {label} {sample}");
+            Assert.Equal(64, attempts);
+
+            Task<UnchartedScene> Look()
+                => FirstContactPanel.GetAsync<UnchartedScene>(player, $"{campaign}/uncharted/scene");
+
+            async Task Send(string beat, string text)
+            {
+                var before = await Look();
+                var turn = new UnchartedTurn(Guid.NewGuid(), before.Place.Id, before.Version, text);
+                using var response = await player.PostAsJsonAsync(FirstContactPanel.Route($"{campaign}/uncharted/turns"), turn);
+                attempts++;
+                if (!response.IsSuccessStatusCode)
+                {
+                    var explanation = await response.Content.ReadAsStringAsync();
+                    output.WriteLine($"ADVENTURE-TURN {label} {attempts:D2} | {beat} | {before.Place.Name} | {text} | rejected {(int)response.StatusCode} | {explanation}");
+                    return;
+                }
+                var result = (await response.Content.ReadFromJsonAsync<UnchartedResult>())!;
+                var after = await Look();
+                Assert.Equal(result.SceneId, after.Place.Id);
+                Assert.Equal(result.Version, after.Version);
+                committed++;
+                rolls += result.Rolls?.Count ?? 0;
+                output.WriteLine($"ADVENTURE-TURN {label} {attempts:D2} | {beat} | {before.Place.Name} | {text} | {result.Outcome} | {result.Message}");
+                if (before.Place.Id != after.Place.Id || !before.Entities.SequenceEqual(after.Entities))
+                    output.WriteLine($"ADVENTURE-SCENE {label} {attempts:D2} | {after.Place.Name} | {after.Place.Description} | " +
+                        string.Join(" / ", after.Entities.Select(entity => $"{entity.Name}: {entity.Description}")));
+            }
+        }
+
+        static UnchartedEntity? First(UnchartedScene scene, Func<UnchartedEntity, bool> condition)
+            => scene.Entities.Where(condition).OrderBy(entity => entity.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+
+        static UnchartedEntity? Release(UnchartedScene scene)
+            => First(scene, entity => entity.Kind == "feature" && !entity.Active && entity.Name.StartsWith("Release for ", StringComparison.Ordinal));
     }
 
     [UnchartedLiveFact]
