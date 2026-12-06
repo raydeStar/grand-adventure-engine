@@ -8,6 +8,7 @@ const secret = process.env.GAE_FIRST_CONTACT_BROWSER_PLAYER_PASSWORD;
 const baseURL = process.env.PLAYWRIGHT_BASE_URL;
 const scripted = process.env.GAE_UNCHARTED_BROWSER_SCRIPTED === 'true';
 const sidePassages = scripted && process.env.FirstContact__Uncharted__ConsequentialPassages?.toLowerCase() === 'true';
+const clueFollowUps = scripted && process.env.FirstContact__Uncharted__ClueFollowUps?.toLowerCase() === 'true';
 
 test.describe('Uncharted Territory', () => {
   test.skip(process.env.GAE_UNCHARTED_BROWSER !== 'true', 'Use the disposable Uncharted demo launcher.');
@@ -149,6 +150,19 @@ test.describe('Uncharted Territory', () => {
         await expect(second.locator('#place')).toHaveText('Air Intake Landing');
         expect((await send(second, 'back')).outcome).toBe('arrived');
       }
+      if (clueFollowUps) {
+        expect((await send(first, 'go ledger store')).outcome).toBe('arrived');
+        expect((await send(first, 'search beneath the shelf')).outcome).toBe('encounter');
+        const clueList = first.getByRole('list', { name: 'Clue follow-ups' });
+        await expect(clueList).toContainText('Folded Dispatch Docket');
+        await expect(clueList.getByRole('button')).toHaveCount(0);
+        await second.getByRole('button', { name: 'Look', exact: true }).click();
+        await expect(second.getByRole('list', { name: 'Clue follow-ups' })).not.toBeVisible();
+        expect((await send(first, 'back')).outcome).toBe('arrived');
+        await clueList.getByRole('button', { name: 'Show Folded Dispatch Docket to Clerk Merrow' }).click();
+        await expect(first.locator('#log')).toContainText('redirected the late delivery to the old kitchen hoist');
+        await expect(clueList).toContainText('Confirmed');
+      }
     } finally {
       await Promise.all(contexts.map(context => context.close()));
     }
@@ -159,5 +173,10 @@ test.describe('Uncharted Territory', () => {
     await expect(page.getByRole('button', { name: 'Deactivate', exact: true })).toBeVisible();
     if (scripted) await expect(page.locator('#place')).toHaveText('Bureau of Unauthorized Air');
     if (sidePassages) await expect(page.getByRole('button', { name: 'Air Intake Crawlway', exact: true })).toBeVisible();
+    if (clueFollowUps) {
+      await expect(page.getByRole('list', { name: 'Clue follow-ups' })).not.toBeVisible();
+      await signIn(page, players[0], secret);
+      await expect(page.getByRole('list', { name: 'Clue follow-ups' })).toContainText('Folded Dispatch Docket · Clerk Merrow in Bureau of Unauthorized Air · Confirmed');
+    }
   });
 });

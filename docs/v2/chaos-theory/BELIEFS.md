@@ -28,4 +28,6 @@
 
 **Long side-passage evidence** — Both settings produced zero side entries under ordinary travel. The office repeated audits, permits and witness requests. The maritime adventure used its fixtures more often and returned to old repairs and metal knocks. The measured repetition scores stayed at 2/5 and 3/5. Keep the feature opt-in for deliberately sought controlled routes. [Matched long results](../CHAOS-THEORY.md#matched-long-adventures-with-side-passages)
 
-**Next action** — Screen whether a discovered clue changes a later decision in an existing location. Verify that the new option is tied to a recorded prior action and remains meaningful when no route is locked.
+**Clue evidence** — Two matched Luna runs each delivered four confirmed follow-ups with four model calls, compared with zero in control. The player could return by an ordinary route and present evidence. The resident's knowledge and the paths were scripted in the pilot, while Luna chose the artifact and supplied the interpretation. Chromium recovered a confirmed clue after restart. [Paired development results](../CHAOS-THEORY.md#evidence-a-resident-can-corroborate)
+
+**Next action** — Test unprompted return visits during longer adventures. Hold the story setup and invitation to search fixed, and see whether players find enough cross-scene clues to change the choices they make and reduce repetition.

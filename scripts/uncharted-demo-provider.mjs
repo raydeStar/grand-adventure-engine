@@ -34,7 +34,15 @@ const responses = {
     proficiencies: [],
     entities: [{ kind: 'npc', name: 'Temporary Stamp', description: 'Even their hat has an expiration date.' }]
   }),
-  explore: ({ action }, schema) => {
+  explore: ({ action, target, knownResidents }, schema) => {
+    if (target === 'ledger store')
+      return { outcome: 'location', name: 'Ledger Store', description: 'Old dispatch packets are wedged beneath a shelf.',
+        access: 'open', existingPlaceId: '', entities: [] };
+    if (action === 'search' && schema.properties.clue)
+      return { outcome: 'encounter', name: '', description: 'You find the folded dispatch docket beneath the shelf.',
+        access: 'open', existingPlaceId: '', entities: [{ kind: 'object', name: 'Folded Dispatch Docket', description: 'Two punched marks show through the fold.' }],
+        clue: { artifact: 'Folded Dispatch Docket', residentId: knownResidents[0].id,
+          interpretation: 'Those two marks redirected the late delivery to the old kitchen hoist.' } };
     if (action === 'search')
       return { outcome: 'encounter', name: '', description: 'You find a vent regulator under the tea trolley.',
         access: 'open', existingPlaceId: '', entities: [{ kind: 'feature', name: 'Airflow Lever', description: 'A brass control.' }] };
@@ -48,6 +56,8 @@ const responses = {
       name: 'Air Intake Crawlway', gatekeeper: 'Airflow Lever', destination: 'Air Intake Landing',
       description: 'A clean current of air crosses a maintenance landing beneath the intake.'
     };
+    if (process.env.FirstContact__Uncharted__ClueFollowUps?.toLowerCase() === 'true')
+      room.entities.push({ kind: 'npc', name: 'Clerk Merrow', description: 'Merrow remembers the codes used by the dispatch desk.' });
     return room;
   }
 };

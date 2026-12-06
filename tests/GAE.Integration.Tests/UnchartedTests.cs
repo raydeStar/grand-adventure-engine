@@ -468,10 +468,11 @@ public class UnchartedFixture : FirstContactFixture
     public UnchartedFixture() : this(agendas: false) { }
 
     protected UnchartedFixture(bool agendas, bool groundedDialogue = false, IReadOnlyList<string>? encounterPalette = null,
-        bool localExploration = false, bool consequentialPassages = false) => Explorer = new ScriptedUnchartedModel
+        bool localExploration = false, bool consequentialPassages = false, bool clueFollowUps = false) => Explorer = new ScriptedUnchartedModel
     {
         AgendasEnabled = agendas, GroundedDialogueEnabled = groundedDialogue, EncounterPalette = encounterPalette ?? [],
-        LocalExplorationEnabled = localExploration, ConsequentialPassagesEnabled = consequentialPassages
+        LocalExplorationEnabled = localExploration, ConsequentialPassagesEnabled = consequentialPassages,
+        ClueFollowUpsEnabled = clueFollowUps
     };
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -526,6 +527,7 @@ internal sealed class ScriptedUnchartedModel : IUnchartedModel, IFirstContactMod
     public bool GroundedDialogueEnabled { get; init; }
     public bool LocalExplorationEnabled { get; init; }
     public bool ConsequentialPassagesEnabled { get; init; }
+    public bool ClueFollowUpsEnabled { get; init; }
     public IReadOnlyList<string> EncounterPalette { get; init; } = [];
 
     public Task<UnchartedDialogueChoice> SelectDialogueAsync(UnchartedDialogueInput input, CancellationToken ct)

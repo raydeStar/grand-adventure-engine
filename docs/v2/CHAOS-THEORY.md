@@ -381,3 +381,34 @@ foreach ($enabled in @('false', 'true')) {
     if ($LASTEXITCODE) { throw "The benchmark with side passages=$enabled failed." }
 }
 ```
+
+### Evidence a resident can corroborate
+
+The office and maritime runs frequently generated objects that an explorer could inspect and then forget. Test whether a found object can support a later conversation in an existing place. A search may offer one follow-up involving a real object and a resident the explorer has already met. The explorer can finish the search, return through the ordinary graph, and present the clue to that resident. The resulting interpretation belongs to campaign play history. The proposal cannot alter rules, import canon, move anyone, or add a destination.
+
+Use `7a442d1` as the reference. Rehearse successful presentation, an unknown clue, expiry of the observed scene, another player's attempt, and persistence on PostgreSQL with scripted proposals. The pilot uses original settings, four distinct local searches and the same Codex OAuth Luna xhigh profile in both arms. Keep the prior location, resident, and ordinary return path scripted and identical in each pair. Count a case only when a player discovers the clue through a recorded action and can obtain a concrete interpretation from the known resident after returning. Predict at least three deliveries in four candidate cases and zero in the control, with moderate confidence in the development panel. Limit the comparison to eight model proposals. This gate can distinguish absent from frequently delivered follow-ups. It cannot establish a stable delivery rate or a long-form repetition score. Keep the feature off by default through this evaluation.
+
+| Run and arm | Follow-ups confirmed | Input tokens | Output tokens | Median model time | Total model time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First control | 0/4 | 56,368 | 2,094 | 13.0 s | 55.0 s |
+| First candidate | 4/4 | 53,123 | 2,827 | 16.7 s | 67.1 s |
+| Repeat control | 0/4 | 52,176 | 2,138 | 13.0 s | 53.1 s |
+| Repeat candidate | 4/4 | 57,321 | 2,712 | 15.7 s | 62.9 s |
+
+Both passes used four model proposals per arm. Returning and presenting a clue used normal engine operations without model calls. The resident interpreted a sideways dispatch mark as a routing change, a backwards witness number as evidence of an outdoor hearing, paired gauge notches as a record of overtopped steps, and clay thumbprints as a link to the last kiln load. Each interpretation connected an object to knowledge supplied by that resident in the scripted setup. The first control rejected one proposal for incompatible fields. Both candidate runs delivered all four and avoided scene moves during the search or the interpretation. The sample tests the follow-up mechanic with existing residents and evidence already in place. Longer play still needs to establish whether such callbacks outlast familiar story beats.
+
+The raw model comparisons are `gae-clue-codex-luna-xhigh-1.trx` and `gae-clue-codex-luna-xhigh-2.trx`. The scripted tests checked a second player's discovery, concurrent confirmation, the action receipt, forged IDs, a separate campaign, and a resumed Discord DM on a simulated gateway. With the feature on, Chromium found a dispatch docket, presented it to the resident, and recovered the confirmed clue after restart. Both Chromium scenarios also passed with the feature off. The full Release suite passed 900 tests with 19 gated or unavailable-backend skips.
+
+Run the paired comparison with the [OAuth environment](#codex-oauth-and-luna), including the model, reasoning effort, and authorized remote source processing. Each run alternates the order of the arms across the four searches.
+
+```powershell
+$env:GAE_UNCHARTED_LIVE_CLUE_COMPARISON = 'true'
+dotnet test tests/GAE.Integration.Tests -c Release --filter 'FullyQualifiedName~ComparesCluesThatCanBeShownToAKnownResident'
+```
+
+To demonstrate discovery, presentation, and recovery on the dashboard with the original scripted setting, enable `FirstContact__Uncharted__ClueFollowUps` and run the existing browser launcher.
+
+```powershell
+$env:FirstContact__Uncharted__ClueFollowUps = 'true'
+pwsh -NoProfile -File scripts/test-first-contact.ps1 -Uncharted -Scripted
+```

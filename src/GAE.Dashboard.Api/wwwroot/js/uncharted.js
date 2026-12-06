@@ -97,6 +97,14 @@
         line.append(' ', button(`Activate ${agenda.fixture}`, 'activate ' + agenda.fixture));
       return line;
     }));
+    const followUps = scene.followUps ?? [];
+    $('follow-ups').hidden = !followUps.length;
+    $('follow-ups').replaceChildren(...followUps.map(clue => {
+      const line = label('li', `${clue.artifact} · ${clue.resident} in ${clue.place}${clue.confirmed ? ' · Confirmed' : ''}`);
+      if (clue.here)
+        line.append(' ', button(`Show ${clue.artifact} to ${clue.resident}`, clue.command));
+      return line;
+    }));
     $('history').replaceChildren(...scene.recentEvents.map(event => label('li', event)));
   }
 

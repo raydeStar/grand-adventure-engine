@@ -34,6 +34,8 @@ public sealed partial class FirstContactStore
             """, r => new UnchartedLandmark(r.GetString(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3)),
             ct, campaign);
         var scene = uncharted.AgendasEnabled ? await AttachAgendasAsync(c, campaign, snapshot.Scene, ct) : snapshot.Scene;
+        if (uncharted.ClueFollowUpsEnabled)
+            scene = await AttachCluesAsync(c, campaign, actor, snapshot, scene, ct);
         return scene with { NearbyPlayers = nearby, Rendezvous = checkpoint };
     }
 

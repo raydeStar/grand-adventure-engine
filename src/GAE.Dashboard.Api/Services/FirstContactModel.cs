@@ -227,6 +227,9 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
     public bool ConsequentialPassagesEnabled => config.GetValue<bool>("FirstContact:Uncharted:ConsequentialPassages");
 
     /// <inheritdoc />
+    public bool ClueFollowUpsEnabled => config.GetValue<bool>("FirstContact:Uncharted:ClueFollowUps");
+
+    /// <inheritdoc />
     public IReadOnlyList<string> EncounterPalette => config.GetValue<bool>("FirstContact:Uncharted:EncounterDirector")
         ? config.GetSection("FirstContact:Uncharted:EncounterPalette").Get<string[]>()
             ?? ["resident", "mechanism", "discovery", "quiet", "hazard"]
@@ -295,6 +298,7 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
         var focus = ConstrainEncounterFocus(schema, input.EncounterFocus);
         var sidePassage = ConsequentialPassagesEnabled && input.AllowedOutcomes.Any(outcome => outcome is "location" or "sublocation" or "region")
             ? AllowSidePassage(schema) : "";
+        var clue = ClueFollowUpsEnabled && input.KnownResidents is { Count: > 0 } residents ? AllowClue(schema, residents) : "";
         var exploration = ExplorationPrompt;
         if (local)
         {
@@ -307,7 +311,7 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
             input = input with { Personality = input.Personality with { Examples = "" }, Landmarks = [], EstablishedPlaceNames = [] };
         }
         var prompt = exploration + (memory ? NarrativeMemoryPrompt + localSearch : "") + (agendas ? AgendaPrompt : "")
-            + dialoguePrompt + focus + sidePassage;
+            + dialoguePrompt + focus + sidePassage + clue;
         var data = memory ? input : input with { NarrativeMemory = null };
         var proposal = await CompleteAsync<UnchartedProposal>("explore", prompt, JsonSerializer.SerializeToElement(schema), data,
             (memory ? 1170 : 950) + (agendas ? 100 : 0), ct,
@@ -352,6 +356,29 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
             Copy the exact name of a gatekeeper from your entities. A feature opens the passage when operated, a resident can
             grant passage, and a creature blocks the way until defeated. Make the relationship physically plausible. Leave opening
             and exploring it to the player. Use null when there is no relevant side entrance or no new location.
+            """;
+    }
+
+    private static string AllowClue(JsonNode schema, IReadOnlyList<UnchartedKnownResident> residents)
+    {
+        schema["properties"]!["clue"] = JsonNode.Parse("""
+            {"type":["object","null"],"additionalProperties":false,
+              "required":["artifact","residentId","interpretation"],"properties":{
+                "artifact":{"type":"string","minLength":1,"maxLength":80},
+                "residentId":{"type":"string"},
+                "interpretation":{"type":"string","minLength":1,"maxLength":260}}}
+            """);
+        schema["properties"]!["clue"]!["properties"]!["residentId"]!["enum"] =
+            JsonSerializer.SerializeToNode(residents.Select(resident => resident.Id).ToArray());
+        schema["required"]!.AsArray().Add("clue");
+        return """
+
+            If this search finds an object whose meaning a knownResident can explain, return an encounter and one clue.
+            Use the exact object name from entities and the ID of a supplied resident in an earlier location. Keep the discovery
+            here. The explorer chooses whether to return and show it. Give the resident one concrete interpretation connecting the
+            object to an established event, a person, or a place. It must answer something the object's description alone cannot.
+            Keep the interpretation out of the search description and the object's description until the explorer consults the
+            resident. No new locations, rules, inventory, rewards, or automatic actions. Use null if there's no meaningful link.
             """;
     }
 

@@ -31,7 +31,11 @@ public sealed record UnchartedScene(
     UnchartedPlace Place, int Version, IReadOnlyList<UnchartedEntity> Entities,
     IReadOnlyList<UnchartedPassage> Passages, IReadOnlyList<string> RecentEvents,
     IReadOnlyList<string>? NearbyPlayers = null, UnchartedLandmark? Rendezvous = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<UnchartedAgenda>? Agendas = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<UnchartedAgenda>? Agendas = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<UnchartedFollowUp>? FollowUps = null);
+
+/// <summary>An explorer's discovered clue and the known resident who can interpret it.</summary>
+public sealed record UnchartedFollowUp(string Artifact, string Resident, string Place, string Command, bool Here, bool Confirmed);
 
 /// <summary>Shows a resident's outstanding or fulfilled objective and the local object that matters to it.</summary>
 public sealed record UnchartedAgenda(string Npc, string Fixture, string Goal, string Stage);
@@ -108,7 +112,11 @@ public sealed record UnchartedInput(
     IReadOnlyList<UnchartedGmFact> GmFacts, IReadOnlyList<string> Timeline, IReadOnlyList<string> AllowedOutcomes,
     IReadOnlyList<string> EstablishedPlaceNames, IReadOnlyList<UnchartedNarrativeNote>? NarrativeMemory = null,
     string? Dialogue = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedEncounterFocus? EncounterFocus = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedEncounterFocus? EncounterFocus = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<UnchartedKnownResident>? KnownResidents = null);
+
+/// <summary>Identifies an eligible resident in a previously visited location.</summary>
+public sealed record UnchartedKnownResident(string Id, string Name, string Place, string Description);
 
 /// <summary>Reminds proposals of recurring motifs, character motives and unresolved threads within the eligible viewpoint.</summary>
 public sealed record UnchartedNarrativeNote(string Concept, string Joke, string Motive, string Consequence, string Thread, string Device);
@@ -119,12 +127,16 @@ public sealed record UnchartedEntityDraft(string Kind, string Name, string Descr
 /// <summary>Describes a new side passage whose access is controlled by a local entity.</summary>
 public sealed record UnchartedSidePassageDraft(string Name, string Gatekeeper, string Destination, string Description);
 
+/// <summary>Proposes a later interpretation of one newly found object by a known resident.</summary>
+public sealed record UnchartedClueDraft(string Artifact, string ResidentId, string Interpretation);
+
 /// <summary>An untrusted proposal for one bounded expansion or a local consequence.</summary>
 public sealed record UnchartedProposal(
     string Outcome, string Name, string Description, string Access, string ExistingPlaceId,
     IReadOnlyList<UnchartedEntityDraft> Entities, UnchartedNarrativeNote? Note = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedAgendaDraft? Agenda = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedSidePassageDraft? SidePassage = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedSidePassageDraft? SidePassage = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedClueDraft? Clue = null);
 
 /// <summary>Requests a new private preview or a revision without modifying campaign state.</summary>
 public sealed record UnchartedOriginRequest(Guid RequestId, int ExpectedRevision, string Mode, string Description);
@@ -164,6 +176,9 @@ public interface IUnchartedModel
 
     /// <summary>Allows new places to include an optional, mechanically controlled side passage.</summary>
     bool ConsequentialPassagesEnabled => false;
+
+    /// <summary>Allows newly found clues to support later conversations with known residents.</summary>
+    bool ClueFollowUpsEnabled => false;
 
     /// <summary>Lists the enabled encounter focuses in their preferred order. An empty palette leaves exploration unchanged.</summary>
     IReadOnlyList<string> EncounterPalette => [];

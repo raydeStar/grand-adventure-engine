@@ -10,7 +10,7 @@ public sealed partial class FirstContactStore
     private enum WorldIntentKind
     {
         Look, Inspect, Travel, Climb, Follow, Investigate, Search, Negotiate, Activate, Deactivate,
-        Attack, Equip, Unequip, Use, Flee, Recover, Advantage, Free, Observe, Inquire
+        Attack, Equip, Unequip, Use, Flee, Recover, Advantage, Free, Observe, Inquire, PresentClue
     }
     private sealed record WorldIntent(WorldIntentKind Kind, string Target, string? Dialogue = null)
     {
@@ -36,7 +36,7 @@ public sealed partial class FirstContactStore
     private sealed record TurnEffect(string Outcome, string Message, string Summary, UnchartedCheck? Check = null,
         IReadOnlyList<UnchartedRoll>? Rolls = null, string? NewAgendaNpc = null);
     private sealed record WorldProposal(long Epoch, UnchartedProposal Draft, IReadOnlyList<ContactEntry> Context,
-        UnchartedEncounterFocus? EncounterFocus = null);
+        UnchartedEncounterFocus? EncounterFocus = null, UnchartedKnownResident? ClueResident = null);
 
     private static readonly (string Prefix, WorldIntentKind Kind)[] WorldVerbs =
     [
@@ -73,7 +73,7 @@ public sealed partial class FirstContactStore
             return Replay(prior, turn);
         await RequireUnchartedRunningAsync(c, null, campaign, actor, ct);
         var localExploration = uncharted.LocalExplorationEnabled;
-        var intent = ParseWorldIntent(turn.Text, localExploration);
+        var intent = ParseWorldIntent(turn.Text, localExploration, uncharted.ClueFollowUpsEnabled);
         var scene = await UnchartedSnapshotAsync(c, null, campaign, actor, ct);
         var edge = MatchEdge(scene, intent);
         RequireObserved(turn, scene, edge is not null);
@@ -112,15 +112,19 @@ public sealed partial class FirstContactStore
                     WorldKey(entry.Subject) == WorldKey(fact.Subject) && WorldKey(entry.Predicate) == WorldKey(fact.Predicate) &&
                     WorldKey(entry.Value) != WorldKey(fact.Value))).ToArray();
                 var focus = await ChooseEncounterFocusAsync(c, campaign, actor, scene.Current.Owner, intent, ct);
+                var knownResidents = uncharted.ClueFollowUpsEnabled && intent.Kind == WorldIntentKind.Search
+                    ? await KnownClueResidentsAsync(c, campaign, actor, scene.Current, ct) : null;
                 var input = new UnchartedInput(intent.Kind.ToString().ToLowerInvariant(), intent.Target, state.Voice, profile,
                     modelScene, landmarks, context.Select(entry => new ContactChoice(entry.Id,
                         $"{entry.Subject} {entry.Predicate} {entry.Value}")).ToArray(), facts,
                     await UnchartedTimelineAsync(c, campaign, ct), intent.AllowedOutcomes,
                     await EstablishedPlaceNamesAsync(c, campaign, scene.Current.Owner, actor, ct),
-                    await ReadNarrativeMemoryAsync(c, campaign, actor, scene, dialogue, ct), dialogue ? intent.Dialogue : null, focus);
+                    await ReadNarrativeMemoryAsync(c, campaign, actor, scene, dialogue, ct), dialogue ? intent.Dialogue : null, focus,
+                    knownResidents is { Count: > 0 } ? knownResidents : null);
                 await db.Database.CloseConnectionAsync();
                 var draft = await uncharted.ProposeAsync(input, ct);
                 ValidateWorldProposal(draft, intent, canon, scene.Current.Place.Name);
+                var clueResident = draft.Clue is { } clue ? ValidateClue(draft, clue, knownResidents) : null;
                 if (draft.SidePassage is not null && !uncharted.ConsequentialPassagesEnabled)
                     throw new FirstContactException(502, "The proposal adds an unavailable side passage.");
                 var localAction = localExploration && intent.Kind is WorldIntentKind.Observe or WorldIntentKind.Inquire or WorldIntentKind.Search;
@@ -139,7 +143,7 @@ public sealed partial class FirstContactStore
                         new EvidenceQuery(Names: proposedNames));
                     ValidateWorldProposal(draft, intent, namedEvidence.ToArray(), scene.Current.Place.Name);
                 }
-                proposed = new WorldProposal(state.Epoch, draft, context, focus);
+                proposed = new WorldProposal(state.Epoch, draft, context, focus, clueResident);
             }
         }
 
@@ -167,6 +171,8 @@ public sealed partial class FirstContactStore
         var appliedProposal = false;
         if (rpgEffect is not null)
             effect = rpgEffect;
+        else if (intent.Kind == WorldIntentKind.PresentClue)
+            effect = await PresentClueAsync(c, tx, campaign, actor, current, intent.Key, ct);
         else if (edge is not null)
             effect = await TraverseWorldEdgeAsync(c, tx, campaign, actor, current, edge, member, ct);
         else if (probe is not null)
@@ -174,6 +180,9 @@ public sealed partial class FirstContactStore
         else if (MatchEntity(current, intent) is { } entity)
         {
             effect = await InteractWorldEntityAsync(c, tx, campaign, current, intent, entity, member, ct);
+            if (uncharted.ClueFollowUpsEnabled && intent.Kind == WorldIntentKind.Inspect && entity.Kind == "object" &&
+                await DiscoverClueAsync(c, tx, campaign, actor, current.Current, entity.Id, ct) is { } hint)
+                effect = effect with { Message = $"{effect.Message} {hint}" };
             if (groundedReply is not null && effect.Check?.Success == true)
             {
                 if (groundedReply.Epoch != currentCanon.Epoch || groundedReply.Speaker != entity.Id)
@@ -217,11 +226,13 @@ public sealed partial class FirstContactStore
         return result;
     }
 
-    private static WorldIntent ParseWorldIntent(string raw, bool localExploration)
+    private static WorldIntent ParseWorldIntent(string raw, bool localExploration, bool clueFollowUps)
     {
         var text = raw.Trim().TrimEnd('.', '!', '?').TrimEnd();
         if (text.Equals("back", StringComparison.OrdinalIgnoreCase) || text.Equals("go back", StringComparison.OrdinalIgnoreCase))
             return new WorldIntent(WorldIntentKind.Travel, "back");
+        if (clueFollowUps && text.StartsWith("show ", StringComparison.OrdinalIgnoreCase))
+            return new WorldIntent(WorldIntentKind.PresentClue, text[5..]);
         foreach (var (prefix, kind) in WorldVerbs)
         {
             if (text.Equals(prefix, StringComparison.OrdinalIgnoreCase))
@@ -402,22 +413,30 @@ public sealed partial class FirstContactStore
         }
 
         string? newAgendaNpc = null;
+        var description = draft.Description;
         if (draft.Outcome == "encounter" && draft.Entities.Count > 0)
         {
             var known = current.Scene.Entities.ToDictionary(entity => WorldKey(entity.Name), entity => entity.Kind);
             if (draft.Entities.Any(item => known.TryGetValue(WorldKey(item.Name), out var kind) && kind != item.Kind))
                 throw new FirstContactException(502, "The encounter changes what an established entity is.");
             var arrivals = draft.Entities.Where(item => !known.ContainsKey(WorldKey(item.Name))).ToArray();
+            if (draft.Clue is { } clue && !arrivals.Any(item => WorldKey(item.Name) == WorldKey(clue.Artifact)))
+                throw new FirstContactException(502, "A new clue cannot replace an existing object.");
             if (arrivals.Length > 0)
             {
                 await AddWorldEntitiesAsync(c, tx, campaign, origin.Id, arrivals, ct);
                 newAgendaNpc = await InsertAgendaAsync(c, tx, campaign, origin.Id, arrivals, draft.Agenda, ct);
+                if (draft.Clue is { } found && proposal.ClueResident is { } resident)
+                {
+                    var hint = await RecordClueAsync(c, tx, campaign, actor, current.Current, found, resident, ct);
+                    description = $"{description} {hint}";
+                }
                 await BumpPlaceAsync(c, tx, campaign, origin.Id, ct);
             }
         }
         await WriteAsync(c, tx, "INSERT INTO uc_probe(campaign,place,intent,outcome,message) VALUES ($1,$2,$3,$4,$5)",
             ct, campaign, origin.Id, intent.Probe, draft.Outcome, draft.Description);
-        return new TurnEffect(draft.Outcome, draft.Description, $"An expedition investigated {origin.Name}.",
+        return new TurnEffect(draft.Outcome, description, $"An expedition investigated {origin.Name}.",
             NewAgendaNpc: newAgendaNpc);
     }
 
