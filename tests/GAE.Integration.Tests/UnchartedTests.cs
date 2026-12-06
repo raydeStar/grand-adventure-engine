@@ -467,9 +467,9 @@ public class UnchartedFixture : FirstContactFixture
 
     public UnchartedFixture() : this(agendas: false) { }
 
-    protected UnchartedFixture(bool agendas, bool groundedDialogue = false) => Explorer = new ScriptedUnchartedModel
+    protected UnchartedFixture(bool agendas, bool groundedDialogue = false, IReadOnlyList<string>? encounterPalette = null) => Explorer = new ScriptedUnchartedModel
     {
-        AgendasEnabled = agendas, GroundedDialogueEnabled = groundedDialogue
+        AgendasEnabled = agendas, GroundedDialogueEnabled = groundedDialogue, EncounterPalette = encounterPalette ?? []
     };
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -518,9 +518,11 @@ internal sealed class ScriptedUnchartedModel : IUnchartedModel, IFirstContactMod
     internal int Requests => Volatile.Read(ref _requests);
     internal UnchartedInput? LastInput { get; private set; }
     internal Func<UnchartedDialogueInput, CancellationToken, Task<UnchartedDialogueChoice>>? DialogueSelector { get; set; }
+    internal Func<UnchartedInput, UnchartedProposal>? ProposalSelector { get; set; }
     public string CompilerVersion => "scripted-uncharted/1";
     public bool AgendasEnabled { get; init; }
     public bool GroundedDialogueEnabled { get; init; }
+    public IReadOnlyList<string> EncounterPalette { get; init; } = [];
 
     public Task<UnchartedDialogueChoice> SelectDialogueAsync(UnchartedDialogueInput input, CancellationToken ct)
         => DialogueSelector?.Invoke(input, ct) ?? throw new InvalidOperationException("Set the scripted dialogue selector.");
@@ -543,6 +545,8 @@ internal sealed class ScriptedUnchartedModel : IUnchartedModel, IFirstContactMod
     {
         Interlocked.Increment(ref _requests);
         LastInput = input;
+        if (ProposalSelector is not null)
+            return ProposalSelector(input);
         if (_race is { } gate && !gate.Task.IsCompleted)
         {
             if (Interlocked.Increment(ref _contenders) >= 2)

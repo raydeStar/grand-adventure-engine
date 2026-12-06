@@ -13,7 +13,8 @@ public sealed record UnchartedGmFact(string Id, string Subject, string Predicate
 /// <summary>The persistent description and provenance of one region, location, or sublocation.</summary>
 public sealed record UnchartedPlace(
     string Id, string? ParentId, string Name, string Kind, string Description, string Provenance,
-    IReadOnlyList<ContactCitation> CanonContext);
+    IReadOnlyList<ContactCitation> CanonContext,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EncounterFocus = null);
 
 /// <summary>A stable inhabitant, object, or feature with a shared observable state.</summary>
 public sealed record UnchartedEntity(string Id, string Kind, string Name, string Description, bool Active,
@@ -94,13 +95,17 @@ public sealed record UnchartedJournalEntry(DateTimeOffset At, string Place, stri
 /// <summary>Identifies an already reachable place the model may propose connecting to.</summary>
 public sealed record UnchartedLandmark(string Id, string Name, string Kind, string? ParentId);
 
+/// <summary>Chooses a playable emphasis for a new place and the type of entity that can support it.</summary>
+public sealed record UnchartedEncounterFocus(string Kind, string? EntityKind);
+
 /// <summary>Supplies public, reviewed evidence and nearby established geography to the proposal provider.</summary>
 public sealed record UnchartedInput(
     string Action, string Target, string Voice, UnchartedPersonality Personality, UnchartedScene Scene,
     IReadOnlyList<UnchartedLandmark> Landmarks, IReadOnlyList<ContactChoice> Canon,
     IReadOnlyList<UnchartedGmFact> GmFacts, IReadOnlyList<string> Timeline, IReadOnlyList<string> AllowedOutcomes,
     IReadOnlyList<string> EstablishedPlaceNames, IReadOnlyList<UnchartedNarrativeNote>? NarrativeMemory = null,
-    string? Dialogue = null);
+    string? Dialogue = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedEncounterFocus? EncounterFocus = null);
 
 /// <summary>Reminds proposals of recurring motifs, character motives and unresolved threads within the eligible viewpoint.</summary>
 public sealed record UnchartedNarrativeNote(string Concept, string Joke, string Motive, string Consequence, string Thread, string Device);
@@ -146,6 +151,9 @@ public interface IUnchartedModel
 
     /// <summary>Enables the experimental dialogue path for a deployment.</summary>
     bool GroundedDialogueEnabled => false;
+
+    /// <summary>Lists the enabled encounter focuses in their preferred order. An empty palette leaves exploration unchanged.</summary>
+    IReadOnlyList<string> EncounterPalette => [];
 
     /// <summary>Chooses how a resident shares one eligible detail.</summary>
     Task<UnchartedDialogueChoice> SelectDialogueAsync(UnchartedDialogueInput input, CancellationToken ct)

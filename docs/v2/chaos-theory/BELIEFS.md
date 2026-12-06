@@ -12,4 +12,8 @@
 
 **Current Luna evidence** — The frozen long panel completed 122 accepted turns, of which 45 were blocked. Combat blocked 25 office turns. The maritime run followed a coherent repair history but repeatedly returned similar tally clues. The pilot transcript ratings were 2/5 for office repetition avoidance and 3/5 for maritime repetition avoidance.
 
-**Next action** — Use a matched Luna profile and the combat-aware panel to measure whether gameplay variety improves when participants can finish or leave fights. Use the successful short OAuth dialogue run as a starting point for a separate comparison that actually presents resident NPCs to talk to.
+**Combat-aware Luna evidence** — A control with 12 supplemental actions finished or left every fight before continuing, with zero combat-blocked planned turns. All eight legacy office conversations were rejected for proposing new entities, providing a focused case for scoped dialogue. Repetition avoidance was still 2/5 in the office and 3/5 at sea.
+
+**Playable palette evidence** — The first Luna pilot delivered five distinct playable focuses through five model requests. Several descriptions still revisited tide repairs and maker's marks. The focused pilot establishes delivery under the scene contract.
+
+**Next action** — Compare the encounter palette on the same combat-aware panel. Evaluate scoped dialogue in a fixed scenario with present residents and a controlled game check.

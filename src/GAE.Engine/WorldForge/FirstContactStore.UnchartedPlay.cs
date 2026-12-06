@@ -32,8 +32,9 @@ public sealed partial class FirstContactStore
     }
     private sealed record WorldReceipt(UnchartedTurn Request, UnchartedResult Result);
     private sealed record TurnEffect(string Outcome, string Message, string Summary, UnchartedCheck? Check = null,
-        IReadOnlyList<UnchartedRoll>? Rolls = null);
-    private sealed record WorldProposal(long Epoch, UnchartedProposal Draft, IReadOnlyList<ContactEntry> Context);
+        IReadOnlyList<UnchartedRoll>? Rolls = null, string? NewAgendaNpc = null);
+    private sealed record WorldProposal(long Epoch, UnchartedProposal Draft, IReadOnlyList<ContactEntry> Context,
+        UnchartedEncounterFocus? EncounterFocus = null);
 
     private static readonly (string Prefix, WorldIntentKind Kind)[] WorldVerbs =
     [
@@ -104,12 +105,13 @@ public sealed partial class FirstContactStore
                 var facts = (await GmFactsAsync(c, null, campaign, ct)).Where(fact => !canon.Any(entry =>
                     WorldKey(entry.Subject) == WorldKey(fact.Subject) && WorldKey(entry.Predicate) == WorldKey(fact.Predicate) &&
                     WorldKey(entry.Value) != WorldKey(fact.Value))).ToArray();
+                var focus = await ChooseEncounterFocusAsync(c, campaign, actor, scene.Current.Owner, intent, ct);
                 var input = new UnchartedInput(intent.Kind.ToString().ToLowerInvariant(), intent.Target, state.Voice, profile,
                     modelScene, landmarks, context.Select(entry => new ContactChoice(entry.Id,
                         $"{entry.Subject} {entry.Predicate} {entry.Value}")).ToArray(), facts,
                     await UnchartedTimelineAsync(c, campaign, ct), intent.AllowedOutcomes,
                     await EstablishedPlaceNamesAsync(c, campaign, scene.Current.Owner, ct),
-                    await ReadNarrativeMemoryAsync(c, campaign, actor, scene, dialogue, ct), dialogue ? intent.Dialogue : null);
+                    await ReadNarrativeMemoryAsync(c, campaign, actor, scene, dialogue, ct), dialogue ? intent.Dialogue : null, focus);
                 await db.Database.CloseConnectionAsync();
                 var draft = await uncharted.ProposeAsync(input, ct);
                 ValidateWorldProposal(draft, intent, canon, scene.Current.Place.Name);
@@ -124,7 +126,7 @@ public sealed partial class FirstContactStore
                         new EvidenceQuery(Names: proposedNames));
                     ValidateWorldProposal(draft, intent, namedEvidence.ToArray(), scene.Current.Place.Name);
                 }
-                proposed = new WorldProposal(state.Epoch, draft, context);
+                proposed = new WorldProposal(state.Epoch, draft, context, focus);
             }
         }
 
@@ -343,7 +345,8 @@ public sealed partial class FirstContactStore
                 var (id, name) = await AllocatePlaceNameAsync(c, tx, campaign, actor, current, parent, draft.Name, intent.Target, ct);
                 var kind = nested ? "sublocation" : draft.Outcome == "region" ? "region" : "location";
                 place = new UnchartedPlace(id, parent, name, kind,
-                    draft.Description, "generated", proposal.Context.Select(entry => entry.Citation).Distinct().ToArray());
+                    draft.Description, "generated", proposal.Context.Select(entry => entry.Citation).Distinct().ToArray(),
+                    DeliveredEncounterFocus(proposal.EncounterFocus, draft, access));
                 await InsertPlaceAsync(c, tx, campaign, place, current.Current.Owner, ct);
                 await AddWorldEntitiesAsync(c, tx, campaign, place.Id, draft.Entities, ct);
                 await InsertAgendaAsync(c, tx, campaign, place.Id, draft.Entities, draft.Agenda, ct);
@@ -370,6 +373,7 @@ public sealed partial class FirstContactStore
             return await TraverseWorldEdgeAsync(c, tx, campaign, actor, current, edge, member, ct);
         }
 
+        string? newAgendaNpc = null;
         if (draft.Outcome == "encounter" && draft.Entities.Count > 0)
         {
             var known = current.Scene.Entities.ToDictionary(entity => WorldKey(entity.Name), entity => entity.Kind);
@@ -379,13 +383,14 @@ public sealed partial class FirstContactStore
             if (arrivals.Length > 0)
             {
                 await AddWorldEntitiesAsync(c, tx, campaign, origin.Id, arrivals, ct);
-                await InsertAgendaAsync(c, tx, campaign, origin.Id, arrivals, draft.Agenda, ct);
+                newAgendaNpc = await InsertAgendaAsync(c, tx, campaign, origin.Id, arrivals, draft.Agenda, ct);
                 await BumpPlaceAsync(c, tx, campaign, origin.Id, ct);
             }
         }
         await WriteAsync(c, tx, "INSERT INTO uc_probe(campaign,place,intent,outcome,message) VALUES ($1,$2,$3,$4,$5)",
             ct, campaign, origin.Id, intent.Probe, draft.Outcome, draft.Description);
-        return new TurnEffect(draft.Outcome, draft.Description, $"An expedition investigated {origin.Name}.");
+        return new TurnEffect(draft.Outcome, draft.Description, $"An expedition investigated {origin.Name}.",
+            NewAgendaNpc: newAgendaNpc);
     }
 
     private static async Task<(string Id, string Name)> AllocatePlaceNameAsync(NpgsqlConnection c, NpgsqlTransaction tx,

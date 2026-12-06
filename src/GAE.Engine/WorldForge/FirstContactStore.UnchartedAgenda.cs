@@ -18,21 +18,23 @@ public sealed partial class FirstContactStore
         return agendas.Count == 0 ? scene : scene with { Agendas = agendas };
     }
 
-    private Task InsertAgendaAsync(NpgsqlConnection c, NpgsqlTransaction tx, string campaign, string place,
+    private Task<string?> InsertAgendaAsync(NpgsqlConnection c, NpgsqlTransaction tx, string campaign, string place,
         IReadOnlyList<UnchartedEntityDraft> arrivals, UnchartedAgendaDraft? agenda, CancellationToken ct)
     {
         if (!uncharted.AgendasEnabled || agenda is null || !Fits(agenda.Goal, 140) ||
             !Fits(agenda.Npc, 80) || !Fits(agenda.Fixture, 80))
-            return Task.CompletedTask;
+            return Task.FromResult<string?>(null);
 
         var npc = arrivals.FirstOrDefault(entity => entity.Kind == "npc" && WorldKey(entity.Name) == WorldKey(agenda.Npc));
         var fixture = arrivals.FirstOrDefault(entity => entity.Kind == "feature" && WorldKey(entity.Name) == WorldKey(agenda.Fixture));
         if (npc is null || fixture is null)
-            return Task.CompletedTask;
+            return Task.FromResult<string?>(null);
 
-        return WriteAsync(c, tx, """
-            INSERT INTO uc_agenda(campaign,place,npc,fixture,goal) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING
-            """, ct, campaign, place, WorldId(place, WorldKey(npc.Name)), WorldId(place, WorldKey(fixture.Name)), agenda.Goal.Trim());
+        return SingleAsync(c, tx, """
+            INSERT INTO uc_agenda(campaign,place,npc,fixture,goal) VALUES($1,$2,$3,$4,$5)
+            ON CONFLICT DO NOTHING RETURNING npc
+            """, reader => reader.GetString(0), ct, campaign, place, WorldId(place, WorldKey(npc.Name)),
+            WorldId(place, WorldKey(fixture.Name)), agenda.Goal.Trim());
     }
 
     private Task<TurnEffect> AdvanceAgendasAsync(NpgsqlConnection c, NpgsqlTransaction tx, string campaign,
@@ -55,7 +57,7 @@ public sealed partial class FirstContactStore
                 UPDATE uc_agenda SET
                     remaining=CASE WHEN $4 THEN GREATEST(remaining-1,0) ELSE remaining END,
                     stage=CASE WHEN fixture=$3 THEN 'resolved' WHEN remaining<=1 THEN 'urgent' ELSE stage END
-                WHERE campaign=$1 AND place=$2 AND created<transaction_timestamp()
+                WHERE campaign=$1 AND place=$2 AND npc<>$5
                     AND (($4 AND stage='open') OR (stage<>'resolved' AND fixture=$3))
                 RETURNING npc,fixture,stage
             )
@@ -64,7 +66,7 @@ public sealed partial class FirstContactStore
             JOIN uc_entity f ON f.campaign=$1 AND f.id=a.fixture
             WHERE a.stage<>'open' ORDER BY a.npc
             """, r => (Npc: r.GetString(0), Fixture: r.GetString(1), Resolved: r.GetString(2) == "resolved"),
-            ct, campaign, place, activated, advanceClock);
+            ct, campaign, place, activated, advanceClock, effect.NewAgendaNpc ?? "");
         if (updates.Count == 0)
             return effect;
         if (effect.Outcome != "changed")

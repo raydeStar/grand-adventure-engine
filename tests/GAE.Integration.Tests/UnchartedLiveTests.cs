@@ -27,6 +27,85 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
 
     private sealed record AdventureLeg(string Route, string Question, string Investigation, string Observation);
 
+    [UnchartedEncounterDirectorFact]
+    public async Task RunsEncounterPalettePilot()
+    {
+        const string campaign = "chaos-encounter-palette-pilot";
+        using var gm = host.CreateAdminClient();
+        using var player = host.CreateUserClient();
+        FirstContactPanel.EnableWrites(gm, player);
+        await PrepareAsync(gm, campaign, holdout: true);
+        string[] routes =
+        [
+            "the walkway beneath the beacon", "the track along the northern dunes",
+            "the passage beside the chart house", "the route around the dry-net racks",
+            "the siding above the dismantled pier"
+        ];
+        var delivered = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var route in routes)
+        {
+            var before = await LookAsync();
+            var result = await TurnAsync($"Follow {route}.");
+            var scene = await LookAsync();
+            if (result?.Outcome == "blocked" && scene.Entities.FirstOrDefault(entity =>
+                    entity.Kind == "feature" && !entity.Active && entity.Name == $"Release for {route}") is { } release)
+            {
+                await TurnAsync($"activate {release.Name}");
+                result = await TurnAsync($"Follow {route}.");
+                scene = await LookAsync();
+            }
+            output.WriteLine($"PALETTE {route} | {result?.Outcome ?? "rejected"} | {scene.Place.EncounterFocus ?? "none"} | {scene.Place.Name} | {scene.Place.Description} | " +
+                string.Join(" / ", scene.Entities.Select(entity => $"{entity.Kind}: {entity.Name}")));
+            if (result?.Outcome != "arrived" || scene.Place.Id == before.Place.Id)
+                continue;
+
+            var focus = scene.Place.EncounterFocus;
+            var interaction = focus switch
+            {
+                "resident" => ("talk to ", "npc", "encounter"),
+                "mechanism" => ("activate ", "feature", "changed"),
+                "discovery" => ("inspect ", "object", "observed"),
+                _ => ("", "", "")
+            };
+            var returnPath = scene.Passages.FirstOrDefault(passage =>
+                passage.DestinationId == before.Place.Id && !passage.Blocked);
+            var playable = false;
+            if (interaction.Item1.Length > 0 && scene.Entities.FirstOrDefault(entity => entity.Kind == interaction.Item2) is { } target)
+            {
+                var action = await TurnAsync(interaction.Item1 + target.Name);
+                playable = action?.Outcome == interaction.Item3;
+                output.WriteLine($"PALETTE-ACTION {focus} | {action?.Outcome ?? "rejected"} | {action?.Message}");
+            }
+            if (returnPath is not null)
+            {
+                var returned = await TurnAsync("go " + returnPath.Name);
+                if (focus is "quiet" or "hazard")
+                    playable = returnPath.Access == "open" && returned?.Outcome == "arrived" && returned.SceneId == before.Place.Id;
+            }
+            if (playable && focus is not null)
+                delivered.Add(focus);
+        }
+
+        foreach (var sample in host.Usage.Samples)
+            output.WriteLine("PALETTE-USAGE " + sample);
+        output.WriteLine($"PALETTE-GATE {delivered.Count}/{routes.Length} {string.Join(", ", delivered)}");
+        Assert.True(delivered.Count >= 4, $"Expected at least four playable focuses. Arrived at {delivered.Count}.");
+
+        Task<UnchartedScene> LookAsync() =>
+            FirstContactPanel.GetAsync<UnchartedScene>(player, $"{campaign}/uncharted/scene");
+
+        async Task<UnchartedResult?> TurnAsync(string text)
+        {
+            var current = await LookAsync();
+            using var response = await player.PostAsJsonAsync(FirstContactPanel.Route($"{campaign}/uncharted/turns"),
+                new UnchartedTurn(Guid.NewGuid(), current.Place.Id, current.Version, text));
+            if (response.IsSuccessStatusCode)
+                return await response.Content.ReadFromJsonAsync<UnchartedResult>();
+            output.WriteLine($"PALETTE-REJECTION {text} | {(int)response.StatusCode} | {await response.Content.ReadAsStringAsync()}");
+            return null;
+        }
+    }
+
     [UnchartedCodexFact]
     public async Task RunsCodexOAuthAdventureSmoke()
     {
@@ -282,6 +361,9 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
             var recoveryCommits = 0;
             var recoveryRolls = 0;
             var unfinishedFights = 0;
+            var dialogueAttempts = 0;
+            var successfulDialogueChecks = 0;
+            var placesWithFocus = new HashSet<string>(StringComparer.Ordinal);
             var exactReturns = 0;
             var missedReturns = 0;
             var rolls = 0;
@@ -340,7 +422,7 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
             }
 
             var journal = await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(player, $"{campaign}/uncharted/journal");
-            output.WriteLine($"ADVENTURE {label} attempts={attempts} commits={committed} returns={exactReturns} missed_returns={missedReturns} rolls={rolls} agendas={resolvedAgendas} journal_start={journalStart} journal_end={journal.Length} wall_ms={clock.ElapsedMilliseconds} blocked={blocked} recovery_attempts={recoveryAttempts} recovery_commits={recoveryCommits} recovery_rolls={recoveryRolls} unfinished_fights={unfinishedFights}");
+            output.WriteLine($"ADVENTURE {label} attempts={attempts} commits={committed} returns={exactReturns} missed_returns={missedReturns} rolls={rolls} agendas={resolvedAgendas} journal_start={journalStart} journal_end={journal.Length} wall_ms={clock.ElapsedMilliseconds} blocked={blocked} recovery_attempts={recoveryAttempts} recovery_commits={recoveryCommits} recovery_rolls={recoveryRolls} unfinished_fights={unfinishedFights} dialogue_attempts={dialogueAttempts} successful_dialogue_checks={successfulDialogueChecks}");
             foreach (var sample in host.Usage.Samples.Skip(usageStart))
                 output.WriteLine($"ADVENTURE-USAGE {label} {sample}");
             Assert.Equal(64, attempts);
@@ -375,6 +457,10 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
                 using var response = await player.PostAsJsonAsync(FirstContactPanel.Route($"{campaign}/uncharted/turns"), turn);
                 var index = recovery ? ++recoveryAttempts : ++attempts;
                 var entry = recovery ? "ADVENTURE-RECOVERY" : "ADVENTURE-TURN";
+                var dialogue = text.StartsWith("Ask ", StringComparison.Ordinal) ||
+                    text.StartsWith("Negotiate ", StringComparison.Ordinal);
+                if (dialogue)
+                    dialogueAttempts++;
                 if (!response.IsSuccessStatusCode)
                 {
                     var explanation = await response.Content.ReadAsStringAsync();
@@ -385,6 +471,11 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
                 var after = await Look();
                 Assert.Equal(result.SceneId, after.Place.Id);
                 Assert.Equal(result.Version, after.Version);
+                if (dialogue && result.Check?.Success == true)
+                    successfulDialogueChecks++;
+                if (before.Place.Id != after.Place.Id && after.Place.EncounterFocus is { } focus &&
+                    placesWithFocus.Add(after.Place.Id))
+                    output.WriteLine($"ADVENTURE-FOCUS {label} {attempts:D2} | {focus} | {after.Place.Name}");
                 if (recovery)
                 {
                     recoveryCommits++;
@@ -570,7 +661,8 @@ public sealed class UnchartedLiveFixture : GaeWebApplicationFactory
             ["FirstContact:Uncharted:ProposalTransport"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_TRANSPORT"),
             ["FirstContact:Uncharted:NarrativeMemory"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_MEMORY") ?? "true",
             ["FirstContact:Uncharted:Agendas"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_AGENDAS") ?? "false",
-            ["FirstContact:Uncharted:GroundedDialogue"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE") ?? "false"
+            ["FirstContact:Uncharted:GroundedDialogue"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE") ?? "false",
+            ["FirstContact:Uncharted:EncounterDirector"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR") ?? "false"
         }));
         builder.ConfigureLogging(logging => logging.AddProvider(Usage));
         builder.ConfigureServices(services =>
@@ -599,5 +691,15 @@ public sealed class UnchartedCodexFactAttribute : FactAttribute
         if (!string.Equals(Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_PROVIDER"), "CodexCli", StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE"), "true", StringComparison.OrdinalIgnoreCase))
             Skip = "This smoke test requires the Codex CLI and scoped dialogue.";
+    }
+}
+
+public sealed class UnchartedEncounterDirectorFactAttribute : FactAttribute
+{
+    public UnchartedEncounterDirectorFactAttribute()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_PROVIDER"), "CodexCli", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR"), "true", StringComparison.OrdinalIgnoreCase))
+            Skip = "This pilot requires the Codex CLI and the encounter director.";
     }
 }

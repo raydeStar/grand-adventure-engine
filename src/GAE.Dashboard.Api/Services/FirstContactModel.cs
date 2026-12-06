@@ -200,6 +200,12 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
     public bool GroundedDialogueEnabled => config.GetValue<bool>("FirstContact:Uncharted:GroundedDialogue");
 
     /// <inheritdoc />
+    public IReadOnlyList<string> EncounterPalette => config.GetValue<bool>("FirstContact:Uncharted:EncounterDirector")
+        ? config.GetSection("FirstContact:Uncharted:EncounterPalette").Get<string[]>()
+            ?? ["resident", "mechanism", "discovery", "quiet", "hazard"]
+        : [];
+
+    /// <inheritdoc />
     public Task<UnchartedDialogueChoice> SelectDialogueAsync(UnchartedDialogueInput input, CancellationToken ct)
     {
         const string prompt = """
@@ -252,7 +258,8 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
                 """);
             schema["required"]!.AsArray().Add("agenda");
         }
-        var prompt = ExplorationPrompt + (memory ? NarrativeMemoryPrompt + localSearch : "") + (agendas ? AgendaPrompt : "");
+        var focus = ConstrainEncounterFocus(schema, input.EncounterFocus);
+        var prompt = ExplorationPrompt + (memory ? NarrativeMemoryPrompt + localSearch : "") + (agendas ? AgendaPrompt : "") + focus;
         var data = memory ? input : input with { NarrativeMemory = null, Dialogue = agendas ? input.Dialogue : null };
         var proposal = await CompleteAsync<UnchartedProposal>("explore", prompt, JsonSerializer.SerializeToElement(schema), data,
             (memory ? 1170 : 950) + (agendas ? 100 : 0), ct,
@@ -275,6 +282,32 @@ public sealed class FirstContactModel(HttpClient client, IConfiguration config, 
             logger.LogWarning("Optional agenda planning ended with status {Status}; the scene proposal is still available.", error.Status);
             return proposal with { Agenda = null };
         }
+    }
+
+    private static string ConstrainEncounterFocus(JsonNode schema, UnchartedEncounterFocus? focus)
+    {
+        if (focus is null)
+            return "";
+        var entities = schema["properties"]!["entities"]!;
+        if (focus.EntityKind is { } kind)
+            entities["items"]!["properties"]!["kind"]!["enum"] = JsonSerializer.SerializeToNode(new[] { kind });
+        else
+            entities["maxItems"] = 0;
+        var emphasis = focus.Kind switch
+        {
+            "resident" => "Make a present, talkable NPC the reason to pause. Give them something local they can discuss.",
+            "mechanism" => "Make one accessible feature that could reasonably be operated. Describe its current purpose.",
+            "discovery" => "Provide a specific object that rewards inspection. Let it change what an explorer can learn or where they might look next.",
+            "quiet" => "Offer an open, unoccupied route. Let its setting or geography carry the scene without an interruption.",
+            "hazard" => "Offer an open route with an avoidable creature. Leave retreat possible and combat up to the explorer.",
+            _ => ""
+        };
+        return $"""
+
+            If the action leads to a new place, follow this emphasis within the setting and the player's objective.
+            {emphasis}
+            Use the allowed entity kinds. An existing connection, obstacle, or empty result may still fit the action.
+            """;
     }
 
     /// <inheritdoc />

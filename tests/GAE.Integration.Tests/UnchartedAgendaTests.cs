@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using GAE.Engine.Data;
 using GAE.Engine.WorldForge;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GAE.Integration.Tests;
 
@@ -99,9 +102,45 @@ public sealed class UnchartedAgendaTests(UnchartedAgendaFixture host) : IClassFi
             privateScene.Version, target.Id, true);
         using var staged = await gm.PostAsJsonAsync(FirstContactPanel.Route($"{campaign}/uncharted/gm/reviews"), intervention);
         staged.EnsureSuccessStatusCode();
+
+        // A database clock adjustment between creation and approval cannot undo an existing objective.
+        var factory = host.Services.GetRequiredService<IDbContextFactory<GaeDbContext>>();
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(1, await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE uc_agenda SET created=clock_timestamp()+interval '1 hour' WHERE campaign={campaign} AND place={privateScene.Place.Id}"));
         await FirstContactPanel.PutAsync(gm, $"{campaign}/uncharted/gm/reviews/{intervention.Id}/true");
         Assert.Equal("resolved", Assert.Single((await LookAsync(a, campaign)).Agendas!).Stage);
         Assert.Null((await LookAsync(b, campaign)).Agendas);
+    }
+
+    [Fact]
+    public async Task DiscoveringALocalAgendaDoesNotSpendItsFirstTurn()
+    {
+        const string campaign = "agenda-local-clock";
+        using var gm = host.CreateAdminClient();
+        using var player = host.CreateUserClient();
+        FirstContactPanel.EnableWrites(gm, player);
+        using var create = await gm.PostAsJsonAsync(FirstContactPanel.Route("campaigns"),
+            new ContactCampaign(campaign, "Night Survey", "Cooperative"));
+        create.EnsureSuccessStatusCode();
+        await FirstContactPanel.PutAsync(gm, $"{campaign}/members/user");
+        host.Explorer.ProposalSelector = _ => new UnchartedProposal("encounter", "", "A lantern keeper steps into view.", "open", "",
+            [new("npc", "Lantern Keeper", "She is looking for the reset switch."),
+                new("feature", "Reset Switch", "The switch resets the lantern.")],
+            Agenda: new("Lantern Keeper", "Reset Switch", "Reset the lantern before the next observation."));
+        try
+        {
+            Assert.Equal("encounter", (await PlayAsync(player, campaign, "Search for a signal.")).Outcome);
+            await PlayAsync(player, campaign, "talk to Lantern Keeper");
+            await PlayAsync(player, campaign, "talk to Lantern Keeper");
+            Assert.Equal("open", Assert.Single((await LookAsync(player, campaign)).Agendas!).Stage);
+            await PlayAsync(player, campaign, "talk to Lantern Keeper");
+            Assert.Equal("urgent", Assert.Single((await LookAsync(player, campaign)).Agendas!).Stage);
+        }
+        finally
+        {
+            host.Explorer.ProposalSelector = null;
+        }
     }
 
     private static async Task SetUpAsync(HttpClient gm, string campaign, string second)

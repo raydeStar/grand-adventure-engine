@@ -114,6 +114,8 @@ dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~R
 
 Set the agenda flag to false for the control. Use `RunsNpcAgendaDevelopmentPanel` with the flag enabled for the agenda screen. To compare longer runs, pass their report paths to `scripts/export-chaos-transcripts.ps1 -Reports` and set `-Destination` to a fresh directory. Share the resulting `transcripts` subdirectory. Keep `review-key.csv` in the parent directory until reviewers have recorded their scores.
 
+Pass the same report paths to `scripts/measure-chaos-adventures.ps1 -Reports` for command outcomes, return paths, model latency, and token usage. The script checks that each campaign logged all 64 planned commands and leaves token totals blank when the provider omitted usage.
+
 For the scoped dialogue comparison, keep the agenda flag false and set `GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE` to `true` for the candidate and `false` for its control. The application option is `FirstContact__Uncharted__GroundedDialogue` and defaults to false. The model is separately configurable under `FirstContact__Models__Narration`.
 
 ### Codex OAuth and Luna
@@ -172,4 +174,35 @@ The fixed long-adventure script made one attack per leg and then went back to ex
 
 Use the original fixed result to measure how much carry-over combat distorted the office run. Treat the new panel as a separate measurement and use the same combat policy for each model configuration compared on it.
 
-`RunsTwoCombatAwareAdventures` passed with the scripted model and the real combat resolver. Each campaign recorded 64 planned commands. The office used 12 additional combat actions and the maritime campaign used 11. Both ended with zero unresolved fights and zero missed returns. Each recorded 17 blocked planned turns. The transcript export kept all 128 planned turns and 23 added actions, and still accepted the original fixed reports. The same Debug build passed 879 regression tests with 13 gated live tests skipped. The live quality gate remains open.
+`RunsTwoCombatAwareAdventures` passed with the scripted model and the real combat resolver. Each campaign recorded 64 planned commands. The office used 12 additional combat actions and the maritime campaign used 11. Both ended with zero unresolved fights and zero missed returns. Each recorded 17 blocked planned turns. The transcript export kept all 128 planned turns and 23 added actions, and still accepted the original fixed reports. The same Debug build passed 879 regression tests with 13 gated live tests skipped.
+
+| Luna xhigh reference | Accepted planned | Blocked planned | Rejected planned | Recovery actions | Exact returns | Model calls | Input tokens | Output tokens | Model p50 | Model p95 | Wall time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Department dispatch | 54/64 | 9 | 10 | 10 | 7 | 33 | 476,135 | 24,402 | 15.7 s | 24.7 s | 9m 22s |
+| Maritime soundings | 62/64 | 10 | 2 | 2 | 6 | 41 | 584,080 | 26,471 | 15.5 s | 20.3 s | 10m 38s |
+
+This first live run of the revised panel used `e63b1f3` with the same Luna profile and creative flags as the frozen control. All twelve recovery actions were accepted. No planned turns were blocked by ongoing combat, and both stories had zero missed returns and zero unresolved fights. There were 97 accepted planned turns with an outcome other than blocked. Eight direct office conversations were attempted. Every one proposed additional entities and was rejected by the dialogue contract. The maritime story offered no direct conversation attempt. The raw report is `chaos-codex-luna-xhigh-combat-aware-control-1.trx`.
+
+The office gained usable routes and return paths, including a real release on the maintenance ramp and a service ladder in the empty-shelf hoist gallery. It still cycled through auditors, stamped forms, and authorization barriers. The maritime run connected the cedar datum track, a capped box, and the kiln by following old repairs. Similar marks and clues recurred often. The assistant transcript review again rated repetition avoidance 2/5 for the office and 3/5 for maritime. These two runs establish the effect of combat on the measurement and supply examples for a focused conversation comparison. A repeated matched sample is needed to estimate quality variation.
+
+### Playable encounter palette
+
+The frozen Luna control produced one eligible NPC question across both adventures and repeated old repair clues in the maritime setting. The earlier direction-only palette changed two of five scene pressures. This candidate uses one playable focus for a neutral, undiscovered route. The proposal can create a resident to talk to, a fixture to operate, a clue to inspect, a quiet passage, or a creature with a way to retreat. A typed response limits newly generated entities to the chosen role. Requests with objective cues, known routes, and local actions keep their existing contract.
+
+Rotate the palette using only discovered places visible in the current audience. Save the focus with the place when its committed entities and access actually support it. Existing location identity, mechanics, and canon validation still apply, including when a proposal produces a connection, obstacle, or empty result. The prediction is four of five distinct opportunities become available through normal gameplay in a fixed development pilot. Its five route prompts are distinct from the long-adventure routes. Run the pilot with the same Codex OAuth Luna xhigh profile and no extra model call per proposal. Treat it as a delivery gate. Judge repetition, agency, and mechanical validity from the longer matched campaign transcripts.
+
+Enable the app experiment with `FirstContact__Uncharted__EncounterDirector=true`. The default order is resident, mechanism, discovery, quiet, and hazard. Set numbered `FirstContact__Uncharted__EncounterPalette` entries to choose the enabled focuses and their initial priority. The detector balances among the player's last twelve discovered places in the relevant public or private area. Re-entering one of those places keeps its existing focus.
+
+With the OAuth test settings above, turn off the agenda and dialogue experiments and run the palette pilot.
+
+```powershell
+$env:GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE = 'false'
+$env:GAE_UNCHARTED_LIVE_ENCOUNTER_DIRECTOR = 'true'
+dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~RunsEncounterPalettePilot --logger 'trx;LogFileName=chaos-luna-palette-pilot.trx'
+```
+
+The first Luna xhigh pilot delivered all five playable opportunities. Mara Venn could be approached beneath the beacon. The brass tide gauge could be activated in the dunes, and the copper datum plate could be inspected beside the chart house. The route by the dry-net racks was unoccupied, and the player could retreat from the cormorant at the dismantled pier. All five routes were reached. The five model calls used 70,676 input and 2,829 output tokens in 68.6 seconds of provider time. The raw report is `chaos-codex-luna-xhigh-playable-palette-1.trx`.
+
+The first pilot clears the delivery gate. Similar tide repairs and maker's marks still appear in several descriptions. The 4/5 long-adventure repetition target remains open. The encounter director stays off by default while matched gameplay is evaluated.
+
+The build used for the pilot passed 885 Release regression tests, with 14 opt-in live tests skipped. The default-off Chromium demonstration passed both the shared scene and restart scenarios.
