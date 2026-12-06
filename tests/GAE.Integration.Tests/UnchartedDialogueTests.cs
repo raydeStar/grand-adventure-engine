@@ -1,0 +1,216 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using GAE.Dashboard.Api.Services;
+using GAE.Engine.WorldForge;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace GAE.Integration.Tests;
+
+public sealed class UnchartedDialogueTests(UnchartedDialogueFixture host) : IClassFixture<UnchartedDialogueFixture>
+{
+    [Fact]
+    public async Task ReplyRequiresBothGrantsAndOnlyReportsAnEligibleDetail()
+    {
+        const string campaign = "dialogue-scope";
+        const string observer = "dialogue-onlooker";
+        using var admin = host.CreateAdminClient();
+        using var player = host.CreateUserClient();
+        using var other = await host.CreateRegisteredClientAsync(observer, FirstContactPanel.LocalTestPassword);
+        FirstContactPanel.EnableWrites(admin, player, other);
+        var before = await PrepareAsync(admin, player, campaign);
+        await FirstContactPanel.PutAsync(admin, $"{campaign}/members/{observer}");
+        using var arrive = await SendAsync(other, campaign, await SceneAsync(other, campaign), "go regulator workshop");
+        arrive.EnsureSuccessStatusCode();
+        var npc = Assert.Single(before.Entities, entity => entity.Kind == "npc");
+        host.Explorer.DialogueSelector = (input, _) => Task.FromResult(ChooseRegisterCode(input));
+
+        var unknown = await ReadReplyAsync(player, campaign, before, npc);
+        Assert.Contains("has no answer", unknown.Message);
+        Assert.DoesNotContain("papergull", unknown.Message);
+        await GrantAsync(admin, campaign, "player", "user", granted: true);
+        Assert.DoesNotContain("papergull", (await ReadReplyAsync(player, campaign, before, npc)).Message);
+        await GrantAsync(admin, campaign, "npc", npc.Id, granted: true);
+
+        var answer = await ReadReplyAsync(player, campaign, before, npc);
+        Assert.True(answer.Check?.Success);
+        Assert.Equal("encounter", answer.Outcome);
+        Assert.Contains("papergull", answer.Message);
+        Assert.Contains(npc.Name, answer.Message);
+        Assert.DoesNotContain("papergull", (await ReadReplyAsync(other, campaign, await SceneAsync(other, campaign), npc)).Message);
+        var after = await SceneAsync(player, campaign);
+        Assert.Equal(before.Version, after.Version);
+        Assert.Equal(before.Entities.ToArray(), after.Entities.ToArray());
+        var journal = await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(player, $"{campaign}/uncharted/journal");
+        Assert.DoesNotContain(journal, entry => entry.Event.Contains("papergull", StringComparison.Ordinal));
+
+        host.Explorer.DialogueSelector = (_, _) => Task.FromResult(new UnchartedDialogueChoice("invented-detail", "plain"));
+        using var rejected = await SendAsync(player, campaign, before, $"Ask {npc.Name} about a secret exit.");
+        Assert.Equal(HttpStatusCode.BadGateway, rejected.StatusCode);
+    }
+
+    [Fact]
+    public async Task ARevokedGrantCannotEscapeThroughAnInFlightReply()
+    {
+        const string campaign = "dialogue-revocation";
+        using var admin = host.CreateAdminClient();
+        using var player = host.CreateUserClient();
+        FirstContactPanel.EnableWrites(admin, player);
+        var before = await PrepareAsync(admin, player, campaign);
+        var npc = Assert.Single(before.Entities, entity => entity.Kind == "npc");
+        await GrantAsync(admin, campaign, "player", "user", granted: true);
+        await GrantAsync(admin, campaign, "npc", npc.Id, granted: true);
+        var selected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.Explorer.DialogueSelector = async (input, ct) =>
+        {
+            var choice = ChooseRegisterCode(input);
+            Assert.NotEmpty(choice.Detail);
+            selected.SetResult();
+            await resume.Task.WaitAsync(ct);
+            return choice;
+        };
+
+        var acting = SendAsync(player, campaign, before, $"Ask {npc.Name} about the Arum register code.");
+        try
+        {
+            await selected.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            await GrantAsync(admin, campaign, "npc", npc.Id, granted: false);
+        }
+        finally
+        {
+            resume.SetResult();
+        }
+
+        using var response = await acting;
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.DoesNotContain("papergull", await response.Content.ReadAsStringAsync());
+        host.Explorer.DialogueSelector = (input, _) => Task.FromResult(ChooseRegisterCode(input));
+        Assert.DoesNotContain("papergull", (await ReadReplyAsync(player, campaign, before, npc)).Message);
+    }
+
+    private static UnchartedDialogueChoice ChooseRegisterCode(UnchartedDialogueInput input)
+    {
+        var detail = input.Details.FirstOrDefault(option => option.Text.Contains("papergull", StringComparison.Ordinal));
+        return new UnchartedDialogueChoice(detail?.Id ?? "", "quiet");
+    }
+
+    private static async Task<UnchartedScene> PrepareAsync(HttpClient admin, HttpClient player, string campaign)
+    {
+        using var created = await admin.PostAsJsonAsync(FirstContactPanel.Route("campaigns"),
+            new ContactCampaign(campaign, "Arum", "Quiet cooperation"));
+        created.EnsureSuccessStatusCode();
+        await FirstContactPanel.PutAsync(admin, $"{campaign}/members/user");
+        await FirstContactPanel.ImportAsync(admin, campaign, "register", "The register code of Arum is papergull.", "restricted");
+        await FirstContactPanel.PutAsync(admin, $"{campaign}/sources/register/publish/1");
+        var start = await SceneAsync(player, campaign);
+        using var travel = await SendAsync(player, campaign, start, "go regulator workshop");
+        travel.EnsureSuccessStatusCode();
+        return await SceneAsync(player, campaign);
+    }
+
+    private static async Task GrantAsync(HttpClient admin, string campaign, string kind, string subject, bool granted)
+    {
+        using var response = await admin.PutAsJsonAsync(FirstContactPanel.Route($"{campaign}/sources/register/grant"),
+            new { kind, subject, granted });
+        response.EnsureSuccessStatusCode();
+    }
+
+    private static Task<UnchartedScene> SceneAsync(HttpClient player, string campaign)
+        => FirstContactPanel.GetAsync<UnchartedScene>(player, $"{campaign}/uncharted/scene");
+
+    private static async Task<UnchartedResult> ReadReplyAsync(HttpClient player, string campaign, UnchartedScene scene, UnchartedEntity npc)
+    {
+        using var response = await SendAsync(player, campaign, scene, $"Ask {npc.Name} about the Arum register code.");
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<UnchartedResult>())!;
+    }
+
+    private static Task<HttpResponseMessage> SendAsync(HttpClient player, string campaign, UnchartedScene scene, string text)
+        => player.PostAsJsonAsync(FirstContactPanel.Route($"{campaign}/uncharted/turns"),
+            new UnchartedTurn(Guid.NewGuid(), scene.Place.Id, scene.Version, text));
+}
+
+public sealed class UnchartedDialogueFixture() : UnchartedFixture(agendas: false, groundedDialogue: true);
+
+public sealed class UnchartedDialogueModelPolicyTests
+{
+    [Fact]
+    public async Task CodexSourceRequestsRequireBothRemotePermissions()
+    {
+        using var client = new HttpClient();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["FirstContact:Model:Provider"] = "CodexCli",
+            ["FirstContact:Model:Name"] = "gpt-5.6-luna",
+            ["FirstContact:Model:ReasoningEffort"] = "xhigh",
+            ["FirstContact:Model:AllowRemote"] = "true"
+        }).Build();
+        var model = new FirstContactModel(client, config, NullLogger<FirstContactModel>.Instance);
+        var noSourcePermission = await Assert.ThrowsAsync<FirstContactException>(
+            () => model.ExtractAsync("Original fictional source.", default));
+        Assert.Equal(503, noSourcePermission.Status);
+        Assert.Contains("remote First Contact requests and source text", noSourcePermission.Message);
+
+        config["FirstContact:Model:AllowRemote"] = "false";
+        config["FirstContact:Library:AllowRemoteSourceText"] = "true";
+        var noRemotePermission = await Assert.ThrowsAsync<FirstContactException>(
+            () => model.ExtractAsync("Original fictional source.", default));
+        Assert.Equal(503, noRemotePermission.Status);
+        Assert.Contains("remote First Contact requests and source text", noRemotePermission.Message);
+    }
+
+    [Fact]
+    public async Task NarrationProfileRequiresExplicitRemoteSourcePermission()
+    {
+        using var transport = new NarrationTransport();
+        using var client = new HttpClient(transport, disposeHandler: false);
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["FirstContact:Model:Name"] = "proposal-model",
+            ["FirstContact:Models:Narration:Name"] = "narration-model",
+            ["FirstContact:Models:Narration:Endpoint"] = "https://narrator.invalid/v1/chat/completions",
+            ["FirstContact:Models:Narration:AllowRemote"] = "true"
+        }).Build();
+        var model = new FirstContactModel(client, config, NullLogger<FirstContactModel>.Instance);
+        var input = new UnchartedDialogueInput("Iona", "Quiet", new("", "", "", "", "", "", ""),
+            "the regulator", [new ContactChoice("detail-1", "The regulator is inactive.")]);
+
+        var error = await Assert.ThrowsAsync<FirstContactException>(() => model.SelectDialogueAsync(input, default));
+        Assert.Equal(503, error.Status);
+        Assert.Equal(0, transport.Calls);
+
+        config["FirstContact:Library:AllowRemoteSourceText"] = "true";
+        var choice = await model.SelectDialogueAsync(input, default);
+        Assert.Equal(new UnchartedDialogueChoice("detail-1", "quiet"), choice);
+        Assert.Equal(1, transport.Calls);
+    }
+
+    private sealed class NarrationTransport : HttpMessageHandler
+    {
+        internal int Calls { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            Assert.Equal("narrator.invalid", request.RequestUri!.Host);
+            using var payload = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            var root = payload.RootElement;
+            Assert.Equal("narration-model", root.GetProperty("model").GetString());
+            Assert.False(root.TryGetProperty("tools", out _));
+            var shape = root.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema");
+            Assert.False(shape.GetProperty("additionalProperties").GetBoolean());
+            var detailIds = shape.GetProperty("properties").GetProperty("detail").GetProperty("enum")
+                .EnumerateArray().Select(id => id.GetString());
+            Assert.Equal(new[] { "", "detail-1" }, detailIds);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new
+                {
+                    choices = new[] { new { message = new { content = """{"detail":"detail-1","delivery":"quiet"}""" } } }
+                })
+            };
+        }
+    }
+}

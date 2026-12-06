@@ -84,6 +84,14 @@ The short presentation run passed 6/6 mechanically and presented four validation
 
 The prose-only NPC calls eliminated the long control's invalid dialogue proposals. The separate prose also described the player pressing a button during a listening action and invented an exception to the maritime rule about water. The new scenes still repeated paperwork obstacles and several variations of the same shoreline location. The mechanical commit rate improved from 112/128 to 126/128. The longer run failed the grounding and repetition gates, so the candidate was removed. The source snapshot is retained in the repository root's ignored `TestResults/chaos-presentation-v1-source` directory. The short report and `chaos-diverse-presentation-1.trx` remain with the integration test reports.
 
+### Scoped dialogue selection
+
+At `ac29100`, start with scoped conversation as its own experiment. The model chooses a delivery and one relevant detail from what the present NPC can share. The host supplies that detail from reviewed evidence or the observed scene and applies the normal conversation check before revealing it. The model returns no prose or world operations. The prediction is that this recovers at least half of the long control's sixteen rejected turns. The earlier free-prose experiment makes that size of gain plausible. Its invented facts make it unsuitable as a control.
+
+Use a scripted model with a real campaign database first. Exercise both knowledge grants, revocation during a turn, invented choices, irrelevant questions, and unchanged mechanical state. For the live comparison retain the original 9B settings, turn policy, and two adventures with memory and agendas off. Measure the unchanged long control's variation before judging a gain. Keep the candidate off if it leaks a fact, promises an unsupported consequence, or routinely gives irrelevant answers. Report any gain in accepted dialogue separately from repetition across the whole adventure.
+
+Three local long controls committed 112, 115, and 111 of 128 turns. They rejected 13, 10, and 16 direct conversations, respectively. The remaining local repeats were stopped when the playtest moved to Codex OAuth. Keep these results as historical comparisons. Measure a matched Luna control before attributing an outcome change to scoped dialogue.
+
 Compare the next three mechanisms as separate opt-in configurations against an unchanged control. Test the pacing director first, persistent threads and NPC agendas second, then a mechanically validated proposal followed by a separate presentation step. Preserve existing state and baseline sampling for each comparison. Develop on the short proposal panel and reserve the longer paired transcripts for the continuation check. Keep the turn lists and adjudication rules fixed across the comparison.
 
 Score paired transcripts under anonymous IDs across creativity, coherence, player agency, campaign voice, repetition, and continuity. For repetition, mark a recurrence as a callback when it changes a decision, reveals a consequence, or develops an established person or thread. Count recycled pressures, gags, and resolutions without new consequences as repetition. A 4/5 requires distinct pressures across the adventure with occasional justified callbacks. Record invalid proposals, model calls, latency, and tokens independently. Use 4/5 without a mechanical regression as the qualitative target. The 50-turn control by itself cannot establish that result.
@@ -105,3 +113,27 @@ dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~R
 ```
 
 Set the agenda flag to false for the control. Use `RunsNpcAgendaDevelopmentPanel` with the flag enabled for the agenda screen. To compare longer runs, pass their report paths to `scripts/export-chaos-transcripts.ps1 -Reports` and set `-Destination` to a fresh directory. Share the resulting `transcripts` subdirectory. Keep `review-key.csv` in the parent directory until reviewers have recorded their scores.
+
+For the scoped dialogue comparison, keep the agenda flag false and set `GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE` to `true` for the candidate and `false` for its control. The application option is `FirstContact__Uncharted__GroundedDialogue` and defaults to false. The model is separately configurable under `FirstContact__Models__Narration`.
+
+### Codex OAuth and Luna
+
+The OAuth smoke test uses the signed-in Codex CLI with `gpt-5.6-luna` at `xhigh`. It uses only the original Soundings of Arum fixture and starts disposable PostgreSQL. Run it on the host that has the ChatGPT sign-in.
+
+```powershell
+codex login status
+$env:GAE_UNCHARTED_LIVE_PROVIDER = 'CodexCli'
+$env:GAE_UNCHARTED_LIVE_MODEL = 'gpt-5.6-luna'
+$env:GAE_UNCHARTED_LIVE_REASONING = 'xhigh'
+$env:GAE_UNCHARTED_LIVE_ALLOW_REMOTE = 'true'
+$env:GAE_UNCHARTED_LIVE_MEMORY = 'false'
+$env:GAE_UNCHARTED_LIVE_AGENDAS = 'false'
+$env:GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE = 'true'
+dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~RunsCodexOAuthAdventureSmoke
+```
+
+An app deployment can set `FirstContact__Model__Provider` to `CodexCli` and configure the model name and effort through the existing model keys. Codex runs in an isolated temporary directory with the response schema, sends the prompt through its signed-in CLI, and records provider-reported token counts. The deployment requires both `FirstContact__Model__AllowRemote` and `FirstContact__Library__AllowRemoteSourceText` for sources authorized for remote processing.
+
+The first run generated a room and requested an NPC detail. The persuasion roll kept the reply private. A second run fixed the game roll and left both model calls live. Luna generated the Brass Gauge Register Room, and the harbor clerk shared the approved fact that water never runs uphill. The scene and entities were unchanged by the conversation. The two provider calls took 11.7 and 5.5 seconds and consumed 27,442 input and 560 output tokens. The raw result is `chaos-codex-luna-xhigh-smoke-2.trx`. This verifies OAuth, schema enforcement, world generation and an eligible reply. The long-form quality target remains open.
+
+The default Release regression run passed 879 tests with 12 opt-in live checks skipped. It covered permission checks for remote requests, both player and NPC knowledge grants, revocation during a reply, and the shared location's unchanged state.

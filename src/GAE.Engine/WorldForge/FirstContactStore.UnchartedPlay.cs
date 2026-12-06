@@ -75,6 +75,7 @@ public sealed partial class FirstContactStore
         RequireObserved(turn, scene, edge is not null);
 
         WorldProposal? proposed = null;
+        GroundedReply? groundedReply = null;
         var wasProbed = intent.Expands && edge is null
             ? await ReadProbeAsync(c, null, campaign, scene.Current.Place.Id, intent.Probe, ct)
             : null;
@@ -89,34 +90,42 @@ public sealed partial class FirstContactStore
                 new EvidenceQuery($"{scene.Scene.Place.Name} {intent.Target} {intent.Dialogue}", 40, IncludeConstraints: true))).ToArray();
             var context = SelectWorldContext(canon, scene, intent);
             var profile = await PersonalityAsync(c, campaign, ct);
-            var landmarks = scene.Current.Owner.Length == 0
-                ? await LoopLandmarksAsync(c, null, campaign, scene.Current.Place.Id, ct)
-                : [];
-            var facts = (await GmFactsAsync(c, null, campaign, ct)).Where(fact => !canon.Any(entry =>
-                WorldKey(entry.Subject) == WorldKey(fact.Subject) && WorldKey(entry.Predicate) == WorldKey(fact.Predicate) &&
-                WorldKey(entry.Value) != WorldKey(fact.Value))).ToArray();
             var modelScene = uncharted.AgendasEnabled ? await AttachAgendasAsync(c, campaign, scene.Scene, ct) : scene.Scene;
-            var input = new UnchartedInput(intent.Kind.ToString().ToLowerInvariant(), intent.Target, state.Voice, profile,
-                modelScene, landmarks, context.Select(entry => new ContactChoice(entry.Id,
-                    $"{entry.Subject} {entry.Predicate} {entry.Value}")).ToArray(), facts,
-                await UnchartedTimelineAsync(c, campaign, ct), intent.AllowedOutcomes,
-                await EstablishedPlaceNamesAsync(c, campaign, scene.Current.Owner, ct),
-                await ReadNarrativeMemoryAsync(c, campaign, actor, scene, dialogue, ct), dialogue ? intent.Dialogue : null);
-            await db.Database.CloseConnectionAsync();
-            var draft = await uncharted.ProposeAsync(input, ct);
-            ValidateWorldProposal(draft, intent, canon, scene.Current.Place.Name);
-            if (dialogue && draft.Entities.Count != 0)
-                throw new FirstContactException(502, "A conversation cannot introduce additional entities.");
-            await db.Database.OpenConnectionAsync(ct);
-            var proposedNames = draft.Entities.Select(entity => entity.Name).Append(draft.Name)
-                .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            if (proposedNames.Length > 0)
+            if (speaker is not null && uncharted.GroundedDialogueEnabled)
             {
-                var namedEvidence = await EvidenceAsync(c, campaign, dialogue ? actor : "", false, speaker?.Id, ct,
-                    new EvidenceQuery(Names: proposedNames));
-                ValidateWorldProposal(draft, intent, namedEvidence.ToArray(), scene.Current.Place.Name);
+                groundedReply = await PlanGroundedReplyAsync(db, state.Epoch, state.Voice, profile, modelScene,
+                    speaker, intent.Dialogue!, context, ct);
             }
-            proposed = new WorldProposal(state.Epoch, draft, context);
+            else
+            {
+                var landmarks = scene.Current.Owner.Length == 0
+                    ? await LoopLandmarksAsync(c, null, campaign, scene.Current.Place.Id, ct)
+                    : [];
+                var facts = (await GmFactsAsync(c, null, campaign, ct)).Where(fact => !canon.Any(entry =>
+                    WorldKey(entry.Subject) == WorldKey(fact.Subject) && WorldKey(entry.Predicate) == WorldKey(fact.Predicate) &&
+                    WorldKey(entry.Value) != WorldKey(fact.Value))).ToArray();
+                var input = new UnchartedInput(intent.Kind.ToString().ToLowerInvariant(), intent.Target, state.Voice, profile,
+                    modelScene, landmarks, context.Select(entry => new ContactChoice(entry.Id,
+                        $"{entry.Subject} {entry.Predicate} {entry.Value}")).ToArray(), facts,
+                    await UnchartedTimelineAsync(c, campaign, ct), intent.AllowedOutcomes,
+                    await EstablishedPlaceNamesAsync(c, campaign, scene.Current.Owner, ct),
+                    await ReadNarrativeMemoryAsync(c, campaign, actor, scene, dialogue, ct), dialogue ? intent.Dialogue : null);
+                await db.Database.CloseConnectionAsync();
+                var draft = await uncharted.ProposeAsync(input, ct);
+                ValidateWorldProposal(draft, intent, canon, scene.Current.Place.Name);
+                if (dialogue && draft.Entities.Count != 0)
+                    throw new FirstContactException(502, "A conversation cannot introduce additional entities.");
+                await db.Database.OpenConnectionAsync(ct);
+                var proposedNames = draft.Entities.Select(entity => entity.Name).Append(draft.Name)
+                    .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                if (proposedNames.Length > 0)
+                {
+                    var namedEvidence = await EvidenceAsync(c, campaign, dialogue ? actor : "", false, speaker?.Id, ct,
+                        new EvidenceQuery(Names: proposedNames));
+                    ValidateWorldProposal(draft, intent, namedEvidence.ToArray(), scene.Current.Place.Name);
+                }
+                proposed = new WorldProposal(state.Epoch, draft, context);
+            }
         }
 
         await using var tx = await c.BeginTransactionAsync(ct);
@@ -150,7 +159,13 @@ public sealed partial class FirstContactStore
         else if (MatchEntity(current, intent) is { } entity)
         {
             effect = await InteractWorldEntityAsync(c, tx, campaign, current, intent, entity, member, ct);
-            if (dialogue && proposed is not null && effect.Check?.Success == true)
+            if (groundedReply is not null && effect.Check?.Success == true)
+            {
+                if (groundedReply.Epoch != currentCanon.Epoch || groundedReply.Speaker != entity.Id)
+                    throw Conflict("The setting changed during your conversation. Try again.");
+                effect = effect with { Message = groundedReply.Message, Summary = $"An explorer spoke with {entity.Name}." };
+            }
+            else if (dialogue && proposed is not null && effect.Check?.Success == true)
             {
                 if (proposed.Epoch != currentCanon.Epoch)
                     throw Conflict("The reviewed setting changed during your conversation. Try again.");

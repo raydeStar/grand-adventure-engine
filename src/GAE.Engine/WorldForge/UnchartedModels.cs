@@ -35,6 +35,13 @@ public sealed record UnchartedAgenda(string Npc, string Fixture, string Goal, st
 /// <summary>Proposes an objective that can be carried out with entities in the same generated encounter.</summary>
 public sealed record UnchartedAgendaDraft(string Npc, string Fixture, string Goal);
 
+/// <summary>Gives a resident the current question and the details they can disclose.</summary>
+public sealed record UnchartedDialogueInput(string Speaker, string Voice, UnchartedPersonality Personality,
+    string Topic, IReadOnlyList<ContactChoice> Details);
+
+/// <summary>Selects a host-supplied detail and a delivery without authoring facts or effects.</summary>
+public sealed record UnchartedDialogueChoice(string Detail, string Delivery);
+
 /// <summary>Binds a turn to an actor-supplied receipt ID and the scene the actor observed.</summary>
 public sealed record UnchartedTurn(Guid ActionId, string SceneId, int ExpectedVersion, string Text);
 
@@ -136,6 +143,13 @@ public interface IUnchartedModel
 {
     /// <summary>Enables the optional agenda contract for a campaign deployment.</summary>
     bool AgendasEnabled => false;
+
+    /// <summary>Enables the experimental dialogue path for a deployment.</summary>
+    bool GroundedDialogueEnabled => false;
+
+    /// <summary>Chooses how a resident shares one eligible detail.</summary>
+    Task<UnchartedDialogueChoice> SelectDialogueAsync(UnchartedDialogueInput input, CancellationToken ct)
+        => throw new NotSupportedException("This model does not support grounded dialogue.");
 
     /// <summary>Proposes one consequence for an action using the supplied scene and eligible setting evidence.</summary>
     Task<UnchartedProposal> ProposeAsync(UnchartedInput input, CancellationToken ct);

@@ -143,10 +143,12 @@ public class FirstContactFixture : GaeWebApplicationFactory
         builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["FirstContact:Enabled"] = "true",
+            ["FirstContact:Model:Provider"] = Environment.GetEnvironmentVariable("GAE_FIRST_CONTACT_LIVE_PROVIDER"),
             ["FirstContact:Model:Endpoint"] = Environment.GetEnvironmentVariable("GAE_FIRST_CONTACT_LIVE_ENDPOINT"),
             ["FirstContact:Model:Name"] = Environment.GetEnvironmentVariable("GAE_FIRST_CONTACT_LIVE_MODEL"),
             ["FirstContact:Model:ReasoningEffort"] = Environment.GetEnvironmentVariable("GAE_FIRST_CONTACT_REASONING_EFFORT"),
             ["FirstContact:Model:AllowRemote"] = Environment.GetEnvironmentVariable("GAE_FIRST_CONTACT_ALLOW_REMOTE"),
+            ["FirstContact:Library:AllowRemoteSourceText"] = Environment.GetEnvironmentVariable("GAE_FIRST_CONTACT_ALLOW_REMOTE_SOURCE_TEXT"),
             ["FirstContact:Model:ApiKey"] = Environment.GetEnvironmentVariable("GAE_FIRST_CONTACT_LIVE_API_KEY")
         }));
         if (Live)
@@ -171,9 +173,10 @@ public sealed class FirstContactLiveFactAttribute : FactAttribute
 {
     public FirstContactLiveFactAttribute()
     {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GAE_FIRST_CONTACT_LIVE_ENDPOINT")) ||
-            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GAE_FIRST_CONTACT_LIVE_MODEL")))
-            Skip = "Run with GAE_FIRST_CONTACT_LIVE_ENDPOINT and GAE_FIRST_CONTACT_LIVE_MODEL.";
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GAE_FIRST_CONTACT_LIVE_MODEL")) ||
+            !string.Equals(Environment.GetEnvironmentVariable("GAE_FIRST_CONTACT_LIVE_PROVIDER"), "CodexCli", StringComparison.OrdinalIgnoreCase) &&
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GAE_FIRST_CONTACT_LIVE_ENDPOINT")))
+            Skip = "Configure a GAE_FIRST_CONTACT_LIVE provider and model to run this panel.";
     }
 }
 

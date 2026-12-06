@@ -10,4 +10,4 @@
 
 **Decision gate** — Compare the three requested mechanisms in order. A repeated feature that fails to change observed pressure in four of five sampled turns warrants a stronger delivery or a recorded rejection before a larger creative run. Preserve the best measured configuration.
 
-**Next action** — Test whether NPC dialogue can select from visible lore and locally established facts without creating a world mutation. Keep the committed proposal path for exploration. Test scene variety independently because mechanical validity is only one gate.
+**Next action** — The Codex OAuth smoke proved Luna at xhigh can generate a location and select an approved fact for an NPC to share. Compare scoped dialogue and the exploration contract using the same Luna profile before interpreting any mechanical gain. Test scene variety independently because mechanical validity is only one gate.

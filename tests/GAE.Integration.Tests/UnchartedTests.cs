@@ -467,7 +467,10 @@ public class UnchartedFixture : FirstContactFixture
 
     public UnchartedFixture() : this(agendas: false) { }
 
-    protected UnchartedFixture(bool agendas) => Explorer = new ScriptedUnchartedModel { AgendasEnabled = agendas };
+    protected UnchartedFixture(bool agendas, bool groundedDialogue = false) => Explorer = new ScriptedUnchartedModel
+    {
+        AgendasEnabled = agendas, GroundedDialogueEnabled = groundedDialogue
+    };
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -514,8 +517,13 @@ internal sealed class ScriptedUnchartedModel : IUnchartedModel, IFirstContactMod
     private int _requests;
     internal int Requests => Volatile.Read(ref _requests);
     internal UnchartedInput? LastInput { get; private set; }
+    internal Func<UnchartedDialogueInput, CancellationToken, Task<UnchartedDialogueChoice>>? DialogueSelector { get; set; }
     public string CompilerVersion => "scripted-uncharted/1";
     public bool AgendasEnabled { get; init; }
+    public bool GroundedDialogueEnabled { get; init; }
+
+    public Task<UnchartedDialogueChoice> SelectDialogueAsync(UnchartedDialogueInput input, CancellationToken ct)
+        => DialogueSelector?.Invoke(input, ct) ?? throw new InvalidOperationException("Set the scripted dialogue selector.");
 
     internal void RaceNextRequests() => _race = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

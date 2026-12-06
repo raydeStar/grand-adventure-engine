@@ -1,11 +1,14 @@
 using System.Net.Http.Json;
 using System.Diagnostics;
+using GAE.Core.Interfaces;
+using GAE.Core.Models;
 using GAE.Engine.WorldForge;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Moq;
 using Xunit.Abstractions;
 
 namespace GAE.Integration.Tests;
@@ -23,6 +26,74 @@ public sealed class UnchartedLiveTests(UnchartedLiveFixture host, ITestOutputHel
     ];
 
     private sealed record AdventureLeg(string Route, string Question, string Investigation, string Observation);
+
+    [UnchartedCodexFact]
+    public async Task RunsCodexOAuthAdventureSmoke()
+    {
+        const string campaign = "codex-luna-arum";
+        var dice = new Mock<IProbabilityEngine>();
+        dice.Setup(engine => engine.RollSkillCheck(It.IsAny<string>(), It.IsAny<int>()))
+            .Returns((string purpose, int modifier) => new DiceRoll
+            {
+                Expression = "1d20", Purpose = purpose, IndividualRolls = [20], Modifier = modifier, Total = 20 + modifier
+            });
+        using var smoke = host.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<IProbabilityEngine>();
+            services.AddSingleton(dice.Object);
+        }));
+        using var gm = smoke.CreateClient();
+        using var player = smoke.CreateClient();
+        await SignInAsync(gm, GaeWebApplicationFactory.DefaultAdminUsername, GaeWebApplicationFactory.DefaultAdminPassword);
+        await SignInAsync(player, GaeWebApplicationFactory.DefaultUserUsername, GaeWebApplicationFactory.DefaultUserPassword);
+        FirstContactPanel.EnableWrites(gm, player);
+        await PrepareAsync(gm, campaign, holdout: true);
+
+        const string route = "Follow the lower seawall to a tide register room with a harbor clerk and a brass gauge.";
+        var arrival = await ActAsync(route);
+        var scene = await SceneAsync();
+        if (arrival.Outcome == "blocked")
+        {
+            var release = Assert.Single(scene.Entities, entity => entity.Kind == "feature" &&
+                !entity.Active && entity.Name.StartsWith("Release for ", StringComparison.Ordinal));
+            await ActAsync("activate " + release.Name);
+            arrival = await ActAsync(route);
+            scene = await SceneAsync();
+        }
+        Assert.Equal("arrived", arrival.Outcome);
+        var clerk = scene.Entities.FirstOrDefault(entity => entity.Kind == "npc");
+        Assert.NotNull(clerk);
+        var reply = await ActAsync($"Ask {clerk.Name} about whether water can run uphill in Soundings of Arum.");
+        Assert.Equal("encounter", reply.Outcome);
+        Assert.True(reply.Check?.Success);
+        Assert.Contains("water never runs uphill", reply.Message, StringComparison.OrdinalIgnoreCase);
+        var after = await SceneAsync();
+        Assert.Equal(scene.Place.Id, after.Place.Id);
+        Assert.Equal(scene.Entities.ToArray(), after.Entities.ToArray());
+        output.WriteLine($"LUNA-SCENE {scene.Place.Name} | {scene.Place.Description}");
+        output.WriteLine($"LUNA-DIALOGUE | {reply.Message}");
+        foreach (var sample in host.Usage.Samples)
+            output.WriteLine("LUNA-USAGE " + sample);
+        Assert.Contains(host.Usage.Samples, sample => sample.StartsWith("First Contact model explore (codex)", StringComparison.Ordinal));
+        Assert.Contains(host.Usage.Samples, sample => sample.StartsWith("First Contact model npc_detail (codex)", StringComparison.Ordinal));
+
+        Task<UnchartedScene> SceneAsync() => FirstContactPanel.GetAsync<UnchartedScene>(player, $"{campaign}/uncharted/scene");
+
+        static async Task SignInAsync(HttpClient client, string username, string password)
+        {
+            using var login = await client.PostAsJsonAsync("/api/dashboard/auth/login", new { username, password });
+            login.EnsureSuccessStatusCode();
+        }
+
+        async Task<UnchartedResult> ActAsync(string text)
+        {
+            var current = await SceneAsync();
+            using var response = await player.PostAsJsonAsync(FirstContactPanel.Route($"{campaign}/uncharted/turns"),
+                new UnchartedTurn(Guid.NewGuid(), current.Place.Id, current.Version, text));
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+            return (await response.Content.ReadFromJsonAsync<UnchartedResult>())!;
+        }
+    }
 
     [UnchartedLiveFact]
     public async Task RunsNpcAgendaDevelopmentPanel()
@@ -449,9 +520,13 @@ public sealed class UnchartedLiveFixture : GaeWebApplicationFactory
             ["FirstContact:Model:Endpoint"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ENDPOINT"),
             ["FirstContact:Model:Name"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_MODEL"),
             ["FirstContact:Model:ReasoningEffort"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_REASONING"),
+            ["FirstContact:Model:Provider"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_PROVIDER"),
+            ["FirstContact:Model:AllowRemote"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ALLOW_REMOTE"),
+            ["FirstContact:Library:AllowRemoteSourceText"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ALLOW_REMOTE"),
             ["FirstContact:Uncharted:ProposalTransport"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_TRANSPORT"),
             ["FirstContact:Uncharted:NarrativeMemory"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_MEMORY") ?? "true",
-            ["FirstContact:Uncharted:Agendas"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_AGENDAS") ?? "false"
+            ["FirstContact:Uncharted:Agendas"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_AGENDAS") ?? "false",
+            ["FirstContact:Uncharted:GroundedDialogue"] = Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE") ?? "false"
         }));
         builder.ConfigureLogging(logging => logging.AddProvider(Usage));
         builder.ConfigureServices(services =>
@@ -466,8 +541,19 @@ public sealed class UnchartedLiveFactAttribute : FactAttribute
 {
     public UnchartedLiveFactAttribute()
     {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ENDPOINT")) ||
-            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_MODEL")))
-            Skip = "Set the GAE_UNCHARTED_LIVE endpoint and model to run this local panel.";
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_MODEL")) ||
+            !string.Equals(Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_PROVIDER"), "CodexCli", StringComparison.OrdinalIgnoreCase) &&
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_ENDPOINT")))
+            Skip = "Configure a GAE_UNCHARTED_LIVE provider and model to run this panel.";
+    }
+}
+
+public sealed class UnchartedCodexFactAttribute : FactAttribute
+{
+    public UnchartedCodexFactAttribute()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_PROVIDER"), "CodexCli", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(Environment.GetEnvironmentVariable("GAE_UNCHARTED_LIVE_GROUNDED_DIALOGUE"), "true", StringComparison.OrdinalIgnoreCase))
+            Skip = "This smoke test requires the Codex CLI and scoped dialogue.";
     }
 }
