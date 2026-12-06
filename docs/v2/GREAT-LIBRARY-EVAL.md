@@ -35,16 +35,24 @@ The scripted run exercised both positive disclosure checks per campaign after th
 
 Combining adjacent short paragraphs within each section reduced the two corpora from 204 initial calls to 32. Including the two incremental updates, the run used 34 calls, 11,746 input tokens, and 10,822 output tokens. Initial import elapsed time was 46.6 s for Hearthwater and 47.7 s for Ash Orchard. Exact extraction dropped to 26/101 and 22/101, and the exact retrieval panel dropped to 7/48 top-five hits. All 150 returned citations still matched their source. The loss in grounded retrieval outweighed the lower call count. The tested code returned to paragraph segmentation.
 
+### Explicit extraction conventions
+
+The second extraction profile retained paragraph segmentation and added examples for property facts, setting constraints, events, private notes, and mechanical rules. On the same Qwen model it matched 55/101 claims in Hearthwater and 56/101 in Ash Orchard. It returned 90 and 92 unique claims respectively. All 182 citations matched. Both contradiction views appeared in each campaign, both reader grants exposed their approved notes, and the Ash Orchard event appeared after advancing its release point. The Hearthwater event still missed the exact review tuple. Neither campaign returned the injection decoy.
+
+Both term rankers reached 48/48 top-five hits on the exact query panel. On the 12 paraphrases of the same live evidence, simple ranking returned 0/12 and stemmed full-text returned 1/12, because the approved facts were incomplete or hard to find through matching terms. Retain the revised extraction conventions for their higher reviewed coverage. On this run, 204 calls used 100,257 input and 14,721 output tokens, compared with 57,621 and 10,259 in the initial profile. Imports took 68.6 and 69.5 seconds. The benchmark still shows substantial room for extraction and editor workflow improvements.
+
 The benchmark also supports a separate paraphrase screen. The optional embedding and reciprocal-rank fusion arms embed the same player-eligible claims on loopback after applying the production permission filter. They compare relevance and cost alongside PostgreSQL's two rankers. The embedding arm is an evaluation tool. [Local embedding API](https://lmstudio.ai/docs/developer/openai-compat/embeddings) · [Nomic model card](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5)
 
 | Paraphrase ranker with reviewed scripted claims | Hearthwater top five | Ash Orchard top five | Mean reciprocal rank across corpora |
 | --- | ---: | ---: | ---: |
-| Simple term ranking | 4/6 | 4/6 | 0.439 |
-| Stemmed full-text ranking | 3/6 | 2/6 | 0.347 |
-| Nomic cosine similarity | 6/6 | 6/6 | 0.917 |
-| Nomic plus full-text fusion | 6/6 | 6/6 | 0.787 |
+| Simple term ranking | 4/6 | 4/6 | 0.44 |
+| Stemmed full-text ranking | 3/6 | 2/6 | 0.35 |
+| Nomic cosine similarity | 6/6 | 6/6 | 0.92 |
+| Nomic plus full-text fusion | 6/6 | 6/6 | 0.79 |
 
 The CPU embedding endpoint indexed 98 eligible claims per corpus in 557 ms and 454 ms. It embedded each six-query batch in 30 ms and 26 ms. The corresponding lexical batches took 24 ms and 21 ms end to end against PostgreSQL. The embedding comparison uses complete scripted evidence and a small query panel. Keep the production term ranker while gathering a larger panel with comparable live extraction coverage.
+
+The full Release suite after the benchmark harness and extraction revision passed 872 tests with ten gated skips.
 
 ```powershell
 dotnet test tests/GAE.Integration.Tests -c Release --filter FullyQualifiedName~MeasuresEditedCorpusWithScriptedExtraction --logger 'console;verbosity=detailed'

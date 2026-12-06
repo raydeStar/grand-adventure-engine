@@ -1,2 +1,3 @@
 candidate,mechanism,baseline,prediction,behavior_check,development_result,repeat_result,validation_result,verdict,model_calls,input_tokens,output_tokens,artifacts
 pacing-v1,compatible encounter directions,199314c,at least four visible turns express the direction without extra calls,2 of 5,6 of 6 mechanical cases in both arms,,,not delivered,5,3666,968,chaos-palette-pilot-true.trx
+qwen27b-reference,larger local model,qwen9b-memory-off,compare stronger model under the same proposal limits,config-only,5 of 6 versus 6 of 6,,,rejected,5,3386,1284,chaos-stronger-qwen27b.trx
