@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 
 // Keep the original harbor fixture deterministic across browsers and dashboard restarts.
 const harborClaims = [
+  ['The Last Intermission tests its rehearsal lamps with a paper thunder crank.', 'fact', 'The Last Intermission', 'rehearsal tool', 'a paper thunder crank'],
   ['Pump Gallery is a location.', 'entity', 'Pump Gallery', 'type', 'location'],
   ['The alias of Pump Gallery is Lantern Landing.', 'alias', 'Pump Gallery', 'alias', 'Lantern Landing'],
   ['Keeper Sedge is an NPC.', 'entity', 'Keeper Sedge', 'type', 'npc'],
@@ -18,13 +19,22 @@ const responses = {
     entries: source.includes('The rule of the Department is doors require local permission.')
       ? [{ kind: 'constraint', subject: 'the Department', predicate: 'rule', value: 'doors require local permission',
         quote: 'The rule of the Department is doors require local permission.', inference: false }]
-      : []
+      : harborClaims.filter(claim => source.includes(claim.quote))
   }),
   library_extract: ({ source }) => ({ entries: harborClaims.filter(claim => source.includes(claim.quote)) }),
   generate: ({ npcs, objects, details }) => ({
     npc: npcs[0].id, object: objects[0].id, detail: details[0].id, atmosphere: 'quiet'
   }),
-  origin: ({ mode, variation }) => ({
+  announcer: () => ({office:'Night Custodian', prop:'Ceremonial Toast', delivery:'matinee',
+    proposedTitle:'Matinee Barometer',proposedAside:'The weather bows before the audience can object.'}),
+  npc_detail: ({details}) => ({detail:details[0]?.id || '',delivery:'plain'}),
+  origin: ({ mode, variation, campaign }) => campaign === 'The Last Intermission' ? ({
+    name:'Beryl Rill', background:'A weather understudy looking for a union card.', startingPlace:'Weather Booth ' + variation.slice(0,6),
+    circumstances:'A paper thunder crank sticks on the second beat.', hook:'Activate the paper thunder crank or go expedition trail.',
+    possessions:['Torch'],proficiencies:['persuasion'],entities:[
+      {kind:'feature',name:'Paper Thunder Crank',description:'A wheel reels in the rain.'},
+      {kind:'npc',name:'Dewey Lint',description:'A dresser in a patched raincoat.'}]
+  }) : ({
     name: mode === 'high-chaos' ? 'Voucher Quill' : 'Bett Invoice',
     background: 'You used to bind the annual lift audit. The audit now wants a transfer.',
     startingPlace: 'Audit Desk ' + variation.slice(0, 6),

@@ -47,7 +47,7 @@ Transcript content and Discord IDs in the automated test are fictional. Live Dis
 
 ## Try the opt-in source-anchor profile
 
-Add these settings before you start the dashboard. They match the source-anchor adventure comparison and apply to both the dashboard and Discord.
+Select **Chaos Theory · measured source anchors** under **Manage campaign → Optional campaign systems → Exploration profile** to apply the measured settings to one campaign. Save the selection. Dashboard and Discord turns use the same choice. The deployment-wide settings below remain available for reproducing the original comparison. [Campaign setup](SYSTEM-MALFUNCTION.md)
 
 ~~~powershell
 $env:FirstContact__Uncharted__ProposalTransport = 'schema'

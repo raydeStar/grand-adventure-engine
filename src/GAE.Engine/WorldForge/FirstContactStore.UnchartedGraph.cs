@@ -21,6 +21,7 @@ public sealed partial class FirstContactStore
         var c = Connection(db);
         actor = Normalize(actor);
         await RequireMemberAsync(c, null, campaign, actor, ct);
+        using var profile = uncharted.UsePlayProfile((await ReadShowSetupAsync(c, null, campaign, ct))?.Systems.PlayProfile);
         var snapshot = await UnchartedSnapshotAsync(c, null, campaign, actor, ct);
         var nearby = snapshot.Current.Owner.Length > 0 ? [] : await ReadAsync(c, null, """
             SELECT p.name FROM uc_position o JOIN uc_character ch USING(campaign,actor)

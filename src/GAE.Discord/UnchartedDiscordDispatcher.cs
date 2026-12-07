@@ -23,7 +23,13 @@ public sealed class UnchartedDiscordDispatcher(FirstContactStore store, IUnchart
     private const string Help = "`join <campaign>` chooses a campaign the GM linked to you.\n" +
         "`origin described <idea>`, `origin random`, `origin high-chaos`, `reroll`, `accept <revision>` start a private adventure.\n" +
         "`sheet`, `inventory`, `map`, and `journal` summarize your progress. Speak naturally to act. " +
-        "Try `look`, `go through <passage>`, `talk to <name>`, `attack <creature>`, `equip <item>`, or `use <item>`.";
+        "Try `look`, `go through <passage>`, `talk to <name>`, `attack <creature>`, `equip <item>`, or `use <item>`. " +
+        "`backstage` shows enabled rewards, agreements and the group checkpoint.";
+
+    private sealed record DiscordResponse(string Text, ShowReveal? Reveal = null)
+    {
+        public static implicit operator DiscordResponse(string value) => new(value);
+    }
 
     /// <summary>Handles a private message and queues one durable reply per Discord message ID.</summary>
     public async Task<bool> ReceiveAsync(UnchartedDiscordMessage message, IUnchartedDiscordGateway gateway, CancellationToken ct)
@@ -40,7 +46,7 @@ public sealed class UnchartedDiscordDispatcher(FirstContactStore store, IUnchart
 
         if (!await store.HasDiscordReplyAsync(message.Id, ct))
         {
-            string response;
+            DiscordResponse response;
             try
             {
                 response = await RespondAsync(message, text, ct);
@@ -54,7 +60,7 @@ public sealed class UnchartedDiscordDispatcher(FirstContactStore store, IUnchart
                     _ => error.Message
                 };
             }
-            await store.QueueDiscordReplyAsync(message.Id, message.Channel, message.Sender, SplitReply(response), ct);
+            await store.QueueDiscordReplyAsync(message.Id, message.Channel, message.Sender, SplitReply(response.Text), ct, response.Reveal);
         }
         await DeliverAsync(gateway, ct);
         return true;
@@ -88,7 +94,7 @@ public sealed class UnchartedDiscordDispatcher(FirstContactStore store, IUnchart
         }
     }
 
-    private async Task<string> RespondAsync(UnchartedDiscordMessage message, string text, CancellationToken ct)
+    private async Task<DiscordResponse> RespondAsync(UnchartedDiscordMessage message, string text, CancellationToken ct)
     {
         var parts = text.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var command = parts.FirstOrDefault()?.ToLowerInvariant();
@@ -110,8 +116,10 @@ public sealed class UnchartedDiscordDispatcher(FirstContactStore store, IUnchart
         {
             case "origin":
             case "reroll":
-            case "accept":
+            case "accept" when !arguments.StartsWith("offer ",StringComparison.OrdinalIgnoreCase):
                 return await RespondToOriginAsync(message.Id, campaign, actor, command, arguments, ct);
+            case "backstage":
+                return RenderBackstage(await store.GetShowPlayerAsync(campaign,actor,ct));
             case "sheet":
             case "inventory":
                 var sheet = await game.SheetAsync(campaign, actor, ct);
@@ -146,7 +154,35 @@ public sealed class UnchartedDiscordDispatcher(FirstContactStore store, IUnchart
             result = await game.PlayAsync(campaign, actor, receipt, ct);
         }
         var trace = result.Rolls ?? [];
-        return trace.Count == 0 ? result.Message : result.Message + "\n" + string.Join('\n', trace.Select(RenderRoll));
+        return new DiscordResponse(trace.Count == 0 ? result.Message : result.Message + "\n" + string.Join('\n', trace.Select(RenderRoll)),result.Reveal);
+    }
+
+    private static string RenderBackstage(ShowPlayerView view)
+    {
+        if (!view.Enabled) return "This campaign has no optional systems enabled.";
+        var lines=new List<string>();
+        if (view.Audience) lines.Add($"Popularity {view.Popularity}. " + string.Join(", ",view.Interests.Select(i=>$"{i.Signal} {i.Points:+#;-#;0}")));
+        lines.AddRange(view.Achievements.Select(a=>$"{a.Title} · {a.Description}"));
+        lines.AddRange(view.Boxes.Where(b=>b.Reveal is null).Select(b=>$"{b.Theme} · `open box {b.Id}`"));
+        foreach (var o in view.Offers)
+            lines.Add($"{o.Sponsor} · {o.Personality}\n{o.Challenge} ({o.Progress}/{o.Required} {o.Condition}, {o.Gold} gold, {o.RemainingBeats} active beats left). {o.Status}." +
+                (o.Status=="offered" ? $" `accept offer {o.Id}` or `decline offer {o.Id}`." : ""));
+        if (view.Progress is { } p) lines.Add($"{p.Phase} · tick {p.Tick} · {p.Checkpoint ?? "checkpoint undiscovered"} · {p.Gathered}/{p.RequiredPlayers} ready. Use `check in` at the checkpoint.");
+        lines.AddRange(view.Notices.Take(4).Select(n=>$"{n.Title} · {n.Body}"));
+        return lines.Count==0 ? "The studio has posted no rewards or agreements yet." : string.Join('\n',lines);
+    }
+
+    /// <summary>Renders a private loot receipt as an embed and retains the delivery marker used after a reconnect.</summary>
+    public static global::Discord.Embed DeliveryEmbed(UnchartedDiscordDelivery delivery)
+    {
+        var embed=new global::Discord.EmbedBuilder().WithFooter($"GAE delivery {delivery.Id:N}");
+        if (delivery.Sender is not null && delivery.Reveal is { } r)
+        {
+            embed.WithTitle(r.Theme).WithDescription($"{r.Rarity} prize").AddField("Opening receipt",r.Receipt.ToString());
+            if (r.Item is not null) embed.AddField("Inventory",r.Item,true);
+            if (r.Gold>0) embed.AddField("Gold",r.Gold,true);
+        }
+        return embed.Build();
     }
 
     private async Task<string> RespondToOriginAsync(ulong messageId, string campaign, string actor, string command,

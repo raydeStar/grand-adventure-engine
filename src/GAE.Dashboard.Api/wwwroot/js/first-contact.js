@@ -10,6 +10,7 @@
   };
   const path = value => encodeURIComponent(value);
   const current = suffix => '/' + path(state.campaign) + suffix;
+  const setup = new CampaignSetup(request, status, newActionId);
 
   async function request(route, method = 'GET', body) {
     const headers = { 'X-GAE-Request': 'first-contact' };
@@ -426,6 +427,8 @@
     ++state.searchRequest;
     clearTimeout(state.jobsTimer);
     state.campaign = id;
+    $('setup-play').href = '/?' + new URLSearchParams({campaign:id});
+    setup.select(id, state.admin).catch(report);
     $('uncharted-link').href = id ? 'uncharted.html?campaign=' + path(id) : 'uncharted.html';
     state.sources = [];
     state.jobs = [];

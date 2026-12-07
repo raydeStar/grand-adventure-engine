@@ -12,6 +12,7 @@ public sealed partial class FirstContactStore
         await using var db = await OpenAsync(ct);
         var c = Connection(db);
         await UnchartedCampaignAsync(c, campaign, ct);
+        using var profile = uncharted.UsePlayProfile((await ReadShowSetupAsync(c, null, campaign, ct))?.Systems.PlayProfile);
         var actors = await ReadAsync(c, null, "SELECT actor FROM fc_member WHERE campaign=$1 ORDER BY actor LIMIT 200",
             reader => reader.GetString(0), ct, campaign);
         var paused = (await ReadAsync(c, null, "SELECT actor FROM uc_gm_pause WHERE campaign=$1",
@@ -114,6 +115,8 @@ public sealed partial class FirstContactStore
             return review.Status == disposition ? review : throw Conflict("This intervention already has a decision.");
         if (approve)
         {
+            var setup = await ReadShowSetupAsync(c, tx, campaign, ct);
+            using var profile = uncharted.UsePlayProfile(setup?.Systems.PlayProfile);
             var request = review.Intervention;
             var scene = await CheckReviewSceneAsync(c, tx, campaign, request, ct);
             await db.Database.UseTransactionAsync(tx, ct);
@@ -130,7 +133,15 @@ public sealed partial class FirstContactStore
                 INSERT INTO uc_event(campaign,actor,id,place,request,result,summary) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7)
                 """, ct, campaign, request.Actor, turn.ActionId, request.Place, JsonSerializer.Serialize(turn, Json),
                 JsonSerializer.Serialize(result, Json), effect.Summary);
-            await QueueDiscordAnnouncementAsync(c, tx, campaign, request.Actor, turn, scene, updated, effect, ct);
+            if (setup is null)
+                await QueueDiscordAnnouncementAsync(c, tx, campaign, request.Actor, turn, scene, updated, effect, ct);
+            else if (request.Kind == "victory" && await ReadRpgCharacterAsync(db,c,tx,campaign,request.Actor,ct) is { } winner)
+            {
+                var target = scene.Scene.Entities.FirstOrDefault(e => e.Id == request.Target)?.Name ?? request.Target;
+                await ProjectShowEventAsync(c,tx,campaign,request.Actor,setup,winner,turn,scene,updated,
+                    new(WorldIntentKind.Attack,target),effect,false,ct);
+                await SaveRpgCharacterAsync(db,winner,request.Place,ct);
+            }
         }
         await WriteAsync(c, tx, """
             UPDATE uc_gm_intervention SET status=$3,reviewer=$4,resolved=now() WHERE campaign=$1 AND id=$2
@@ -168,7 +179,8 @@ public sealed partial class FirstContactStore
             await PersistEncounterAsync(c, tx, campaign, encounter with { Hp = 0, EngagedActor = null }, ct);
             var rolls = new List<UnchartedRoll>();
             var reward = RewardVictory(member, rolls);
-            if (await GrantAchievementAsync(c, tx, campaign, request.Actor, "first-victory", "Defeated in the Correct Procedure", ct))
+            if (await ReadShowSetupAsync(c,tx,campaign,ct) is null &&
+                await GrantAchievementAsync(c, tx, campaign, request.Actor, "first-victory", "Defeated in the Correct Procedure", ct))
                 ApplyAchievementReward(member);
             effect = new TurnEffect("victory", $"The GM confirmed your victory. {reward}",
                 "The GM confirmed an expedition victory.", Rolls: rolls);

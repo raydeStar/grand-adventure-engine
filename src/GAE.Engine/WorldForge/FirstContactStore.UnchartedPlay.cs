@@ -10,7 +10,8 @@ public sealed partial class FirstContactStore
     private enum WorldIntentKind
     {
         Look, Inspect, Travel, Climb, Follow, Investigate, Search, Negotiate, Activate, Deactivate,
-        Attack, Equip, Unequip, Use, Flee, Recover, Advantage, Free, Observe, Inquire, PresentClue
+        Attack, Equip, Unequip, Use, Flee, Recover, Advantage, Free, Observe, Inquire, PresentClue,
+        OpenBox, AcceptOffer, DeclineOffer, CheckIn, Improvise
     }
     private sealed record WorldIntent(WorldIntentKind Kind, string Target, string? Dialogue = null)
     {
@@ -34,7 +35,8 @@ public sealed partial class FirstContactStore
     }
     private sealed record WorldReceipt(UnchartedTurn Request, UnchartedResult Result);
     private sealed record TurnEffect(string Outcome, string Message, string Summary, UnchartedCheck? Check = null,
-        IReadOnlyList<UnchartedRoll>? Rolls = null, string? NewAgendaNpc = null, string? RoomAction = null, bool FirstVisit = false);
+        IReadOnlyList<UnchartedRoll>? Rolls = null, string? NewAgendaNpc = null, string? RoomAction = null, bool FirstVisit = false,
+        ShowReveal? Reveal = null);
     private sealed record WorldProposal(long Epoch, UnchartedProposal Draft, IReadOnlyList<ContactEntry> Context,
         UnchartedEncounterFocus? EncounterFocus = null, UnchartedKnownResident? ClueResident = null);
 
@@ -72,16 +74,19 @@ public sealed partial class FirstContactStore
         if (prior is not null)
             return Replay(prior, turn);
         await RequireUnchartedRunningAsync(c, null, campaign, actor, ct);
+        var setup = await ReadShowSetupAsync(c, null, campaign, ct);
+        using var playProfile = uncharted.UsePlayProfile(setup?.Systems.PlayProfile);
         var localExploration = uncharted.LocalExplorationEnabled;
         var roomLeadsEnabled = uncharted.RoomLeadsEnabled;
         var scene = await UnchartedSnapshotAsync(c, null, campaign, actor, ct);
         var roomAnchor = roomLeadsEnabled ? ArrivalLead(scene) : null;
-        var intent = ParseWorldIntent(turn.Text, localExploration || roomAnchor is not null, uncharted.ClueFollowUpsEnabled, roomLeadsEnabled);
+        var showCommand = ParseShowCommand(turn.Text, setup);
+        var intent = showCommand ?? ParseWorldIntent(turn.Text, localExploration || roomAnchor is not null, uncharted.ClueFollowUpsEnabled, roomLeadsEnabled);
         var roomLead = RoomLeadFor(scene, intent, roomAnchor);
-        if (roomAnchor is not null && roomLead is null && !localExploration)
+        if (showCommand is null && roomAnchor is not null && roomLead is null && !localExploration)
             intent = ParseWorldIntent(turn.Text, false, uncharted.ClueFollowUpsEnabled, roomLeadsEnabled);
         var edge = MatchEdge(scene, intent);
-        RequireObserved(turn, scene, edge is not null);
+        RequireObserved(turn, scene, edge is not null || intent.Kind == WorldIntentKind.Look);
 
         WorldProposal? proposed = null;
         GroundedReply? groundedReply = null;
@@ -91,7 +96,7 @@ public sealed partial class FirstContactStore
             ? await ReadProbeAsync(c, null, campaign, scene.Current.Place.Id, intent.Probe, ct)
             : null;
         var opening = uncharted.GroundedDialogueEnabled && intent.Kind == WorldIntentKind.Negotiate && intent.Dialogue is null;
-        var speaker = (intent.Dialogue is not null || opening) && MatchEntity(scene, intent) is { Kind: "npc" } npc ? npc : null;
+        var speaker = intent.Kind == WorldIntentKind.Negotiate && (intent.Dialogue is not null || opening) && MatchEntity(scene, intent) is { Kind: "npc" } npc ? npc : null;
         var dialogue = speaker is not null && RequestedSidePassage(scene, intent, speaker) is null;
         var mayExpand = intent.Expands && intent.Key.Length != 0 && intent.Key != "back" && edge is null && wasProbed is null &&
             MatchEntity(scene, intent) is null;
@@ -201,10 +206,12 @@ public sealed partial class FirstContactStore
         if (prior is not null)
             return Replay(prior, turn);
         await RequireUnchartedRunningAsync(c, tx, campaign, actor, ct);
+        if ((await ReadShowSetupAsync(c, tx, campaign, ct))?.Revision != setup?.Revision)
+            throw Conflict("Campaign settings changed during this turn. Try again in the current phase.");
         var current = await UnchartedSnapshotAsync(c, tx, campaign, actor, ct);
         edge = MatchEdge(current, intent);
         var probe = observation ? null : await ReadProbeAsync(c, tx, campaign, current.Current.Place.Id, intent.Probe, ct);
-        RequireObserved(turn, current, edge is not null || probe is not null);
+        RequireObserved(turn, current, edge is not null || probe is not null || intent.Kind == WorldIntentKind.Look);
         var campaignState = await SingleAsync(c, tx, "SELECT name FROM fc_campaign WHERE id=$1",
             reader => reader.GetString(0), ct, campaign) ?? throw Missing("Unknown campaign.");
         await BootstrapUnchartedAsync(c, tx, campaign, campaignState, actor, current, ct);
@@ -215,7 +222,11 @@ public sealed partial class FirstContactStore
 
         TurnEffect effect;
         JournalDisclosure? disclosure = null;
-        var rpgEffect = await ResolveRpgActionAsync(c, tx, campaign, actor, current, intent, member, turn.ActionId, ct);
+        var rpgEffect = setup is not null && SafeShowPlace(setup,current.Current.Place.Id) && intent.Kind == WorldIntentKind.Attack
+            ? RpgBlocked("This is a designated safe area. Combat is closed here.")
+            : await ResolveRpgActionAsync(c, tx, campaign, actor, current, intent, member, turn.ActionId, ct);
+        if (rpgEffect is null && setup is not null && showCommand is not null)
+            rpgEffect = await ShowActionAsync(c,tx,campaign,actor,setup,current,intent,member,turn.ActionId,ct);
         var appliedProposal = false;
         if (rpgEffect is not null)
             effect = rpgEffect;
@@ -277,19 +288,30 @@ public sealed partial class FirstContactStore
         var after = await UnchartedSnapshotAsync(c, tx, campaign, actor, ct);
         if (effect.FirstVisit && after.Current.Place.Provenance != "campaign")
             effect = effect with { Message = $"{effect.Message} {after.Current.Place.Description}" };
-        var achievement = await AwardForTurnAsync(c, tx, campaign, actor, member, current, after, effect,
-            appliedProposal ? proposed?.Draft.Note?.Concept : null, ct);
+        var achievement = setup is null ? await AwardForTurnAsync(c, tx, campaign, actor, member, current, after, effect,
+            appliedProposal ? proposed?.Draft.Note?.Concept : null, ct) : null;
         if (achievement is not null)
             effect = effect with { Message = $"{effect.Message} Achievement: {achievement}." };
-        await SaveRpgCharacterAsync(db, member, after.Current.Place.Id, ct);
         var result = new UnchartedResult(effect.Outcome, effect.Message, after.Current.Place.Id, after.Scene.Version,
-            effect.Check, effect.Rolls, effect.RoomAction);
+            effect.Check, effect.Rolls, effect.RoomAction, effect.Reveal);
         await WriteAsync(c, tx, """
             INSERT INTO uc_event(campaign,actor,id,place,request,result,summary)
             VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb || jsonb_strip_nulls(jsonb_build_object('journalDisclosure',$8::jsonb)),$7)
             """, ct, campaign, actor, turn.ActionId, current.Current.Place.Id, JsonSerializer.Serialize(turn, Json),
             JsonSerializer.Serialize(result, Json), effect.Summary, JsonSerializer.Serialize(disclosure, Json));
-        await QueueDiscordAnnouncementAsync(c, tx, campaign, actor, turn, current, after, effect, ct);
+        if (setup is null)
+            await QueueDiscordAnnouncementAsync(c, tx, campaign, actor, turn, current, after, effect, ct);
+        else
+        {
+            var notices = await ProjectShowEventAsync(c, tx, campaign, actor, setup, member, turn, current, after, intent, effect, appliedProposal, ct);
+            if (notices.Length > 0)
+            {
+                result = result with { Message = result.Message + "\n" + string.Join("\n", notices) };
+                await WriteAsync(c,tx,"UPDATE uc_event SET result=result || $4::jsonb WHERE campaign=$1 AND actor=$2 AND id=$3",
+                    ct,campaign,actor,turn.ActionId,ShowJson(result));
+            }
+        }
+        await SaveRpgCharacterAsync(db, member, after.Current.Place.Id, ct);
         await RememberOutcomeAsync(c, tx, campaign, actor, turn, intent, appliedProposal ? proposed : null, current, after, effect, ct);
         await tx.CommitAsync(ct);
         return result;

@@ -60,7 +60,8 @@ public sealed record UnchartedTurn(Guid ActionId, string SceneId, int ExpectedVe
 /// <summary>A durable operation result. The live scene can be fetched separately after a retry.</summary>
 public sealed record UnchartedResult(string Outcome, string Message, string SceneId, int Version, UnchartedCheck? Check = null,
     IReadOnlyList<UnchartedRoll>? Rolls = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RoomAction = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RoomAction = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ShowReveal? Reveal = null);
 
 /// <summary>Records a rule-driven check independently from model prose.</summary>
 public sealed record UnchartedCheck(string Skill, int Total, int Difficulty, bool Success);
@@ -194,6 +195,12 @@ public sealed record UnchartedOriginStatus(UnchartedOrigin? Origin, bool CanPrev
 /// <summary>Proposes fictional world changes without receiving database credentials or mutation tools.</summary>
 public interface IUnchartedModel
 {
+    /// <summary>Scopes the GM-selected generation settings to this campaign operation.</summary>
+    IDisposable? UsePlayProfile(string? profile) => null;
+
+    /// <summary>Writes optional private announcer copy for an already recorded occasion.</summary>
+    Task<ShowCopy?> WriteShowCopyAsync(ShowCopyInput input, CancellationToken ct) => Task.FromResult<ShowCopy?>(null);
+
     /// <summary>Enables the optional agenda contract for a campaign deployment.</summary>
     bool AgendasEnabled => false;
 

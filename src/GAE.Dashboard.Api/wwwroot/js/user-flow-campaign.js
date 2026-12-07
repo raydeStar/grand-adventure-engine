@@ -77,14 +77,15 @@ class UserFlowCampaign {
   // Rehydrate from the campaign APIs so an existing expedition resumes in the same scene.
   async refresh(includeHistory = false) {
     const refreshId = ++this.refreshId;
-    const [scene, sheet, origin, history] = await Promise.all([
+    const [scene, sheet, origin, history, backstage] = await Promise.all([
       this.request('scene'), this.request('sheet'), this.request('origin'),
-      includeHistory ? this.request('journal') : Promise.resolve(null)
+      includeHistory ? this.request('journal') : Promise.resolve(null), this.request('systems')
     ]);
     if (this.closed || refreshId !== this.refreshId) return;
     this.scene = scene;
     this.sheet = sheet;
     this.origin = origin;
+    this.backstage = backstage;
     this.render();
     if (history) {
       const entries = history.map(entry => entry.turn
@@ -117,6 +118,7 @@ class UserFlowCampaign {
     });
     this.renderChips();
     this.renderOrigin();
+    this.renderBackstage();
     this.syncControls();
   }
 
@@ -140,6 +142,59 @@ class UserFlowCampaign {
     if (draft.proficiencies.length) panel.append(node('p', 'Proficiencies · ' + draft.proficiencies.join(', ')));
     if (origin.declinedBenefits.length)
       panel.append(node('p', 'Outside the starting allowances · ' + origin.declinedBenefits.join(', ')));
+  }
+
+  // Show only the server's member projection and send all choices through the normal terminal turn.
+  renderBackstage() {
+    const panel = UI.$('campaign-backstage');
+    const view = this.backstage;
+    panel.classList.toggle('hidden', !view?.enabled || this.canChooseOrigin);
+    const body = UI.$('campaign-backstage-content');
+    body.replaceChildren();
+    if (!view?.enabled || this.canChooseOrigin) return;
+    const line = (text, tag = 'p') => {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      body.append(node);
+      return node;
+    };
+    const action = (caption, command) => {
+      const button = line(caption, 'button');
+      button.type = 'button';
+      button.className = 'btn btn-secondary btn-sm';
+      button.dataset.interactionCmd = command;
+    };
+    if (view.audience) {
+      line('Popularity ' + view.popularity, 'h4');
+      if (view.interests.length) line(view.interests.map(i => i.signal + ' ' + i.points).join(' · '));
+    }
+    for (const award of view.achievements) line(award.title + ' · ' + award.description);
+    for (const box of view.boxes) {
+      if (!box.reveal) action('Open ' + box.theme, 'open box ' + box.id);
+      else {
+        const prize = box.reveal;
+        line(box.theme + ' · ' + prize.rarity, 'h4');
+        line([prize.item, prize.gold && prize.gold + ' gold'].filter(Boolean).join(' and '));
+      }
+    }
+    for (const offer of view.offers) {
+      line(offer.sponsor + ' · ' + offer.status, 'h4');
+      line(offer.personality + ' ' + offer.challenge);
+      line(offer.progress + '/' + offer.required + ' ' + offer.condition + ' · ' + offer.gold + ' gold · ' +
+        offer.remainingBeats + ' active beats left · standing ' + offer.standing);
+      if (offer.status === 'offered') {
+        action('Accept offer', 'accept offer ' + offer.id);
+        action('Decline offer', 'decline offer ' + offer.id);
+      }
+    }
+    if (view.progress) {
+      const p = view.progress;
+      line(p.phase + (p.paused ? ' · paused' : ''), 'h4');
+      line('In-world tick ' + p.tick + (p.deadline ? ' / ' + p.deadline : '') +
+        (p.safe ? ' · safe area' : '') + (p.checkpoint ? ' · ' + p.checkpoint + ' · ' + p.gathered + ' checked in' : ''));
+      if (p.checkpoint) action('Check in at checkpoint', 'check in');
+    }
+    for (const notice of view.notices.slice(0, 6)) line(notice.title + ' · ' + notice.body);
   }
 
   renderChips() {
@@ -274,6 +329,7 @@ class UserFlowCampaign {
 
   close() {
     this.closed = true;
+    UI.$('campaign-backstage').classList.add('hidden');
     UI.$('campaign-origin').classList.add('hidden');
     UI.$('campaign-exit').classList.add('hidden');
     UI.$('workspace-user').classList.remove('choosing-campaign-origin');

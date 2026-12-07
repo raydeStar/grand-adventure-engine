@@ -150,6 +150,39 @@ public sealed class UnchartedEncounterDirectorFixture() : UnchartedFixture(agend
 public sealed class UnchartedEncounterProposalTests
 {
     [Fact]
+    public async Task NamedSourceAnchorProfileIsIsolatedAcrossSimultaneousCampaigns()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["FirstContact:Uncharted:Agendas"] = "true",
+            ["FirstContact:Uncharted:LocalExploration"] = "true",
+            ["FirstContact:Uncharted:RouteAwareClues"] = "true",
+            ["FirstContact:Uncharted:SidePassageDiscoveries"] = "true"
+        }).Build();
+        using var client = new HttpClient();
+        var model = new FirstContactModel(client, config, NullLogger<FirstContactModel>.Instance);
+        var scoped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deployment = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async Task Observe(string name, bool anchors, TaskCompletionSource ready, Task otherReady)
+        {
+            using var scope = model.UsePlayProfile(name);
+            ready.SetResult();
+            await otherReady;
+            Assert.All(new[] { model.ArrivalAnchorsEnabled, model.GroundedDialogueEnabled, model.EncounterConsequencesEnabled,
+                model.ConsequentialPassagesEnabled, model.ClueFollowUpsEnabled, model.RoomLeadsEnabled }, value => Assert.Equal(anchors, value));
+            Assert.All(new[] { model.AgendasEnabled, model.LocalExplorationEnabled, model.RouteAwareCluesEnabled,
+                model.SidePassageDiscoveriesEnabled }, value => Assert.Equal(!anchors, value));
+            Assert.Equal(anchors ? 5 : 0, model.EncounterPalette.Count);
+        }
+
+        await Task.WhenAll(Observe("source-anchors", true, scoped, deployment.Task),
+            Observe("deployment", false, deployment, scoped.Task));
+        Assert.True(model.AgendasEnabled);
+        Assert.False(model.ArrivalAnchorsEnabled);
+    }
+
+    [Fact]
     public async Task OmittingAnExamplePreservesTheEstablishedWorldAndTheProposalContract()
     {
         const string example = "The tea trolley receives a bill for its floor space.";

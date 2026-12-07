@@ -15,6 +15,45 @@ public sealed class UnchartedController(IUnchartedGameMaster game, FirstContactS
 {
     private string Actor => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
 
+    /// <summary>Shows this character's prizes, audience, sponsor agreements and eligible studio notices.</summary>
+    [HttpGet("{campaign}/uncharted/systems")]
+    public async Task<IActionResult> Systems(string campaign,CancellationToken ct)
+        => Ok(await store.GetShowPlayerAsync(campaign,Actor,ct));
+
+    /// <summary>Reads optional policies for the campaign setup workflow.</summary>
+    [HttpGet("{campaign}/uncharted/systems/setup"), Authorize(Policy=DashboardPolicies.AdminAccess)]
+    public async Task<IActionResult> Setup(string campaign,CancellationToken ct) => Ok(await store.GetSystemsAsync(campaign,ct));
+
+    /// <summary>Lists valid item identifiers for the campaign's reward tables.</summary>
+    [HttpGet("{campaign}/uncharted/systems/catalog"), Authorize(Policy=DashboardPolicies.AdminAccess)]
+    public async Task<IActionResult> Catalog(string campaign,CancellationToken ct) => Ok(await store.ShowCatalogAsync(campaign,ct));
+
+    /// <summary>Lists private, model-written captions awaiting a factual review by the GM.</summary>
+    [HttpGet("{campaign}/uncharted/systems/editions"), Authorize(Policy=DashboardPolicies.AdminAccess)]
+    public async Task<IActionResult> Editions(string campaign,CancellationToken ct) => Ok(await store.AnnouncerDraftsAsync(campaign,ct));
+
+    /// <summary>Keeps the immediate caption or publishes original wording to its owner.</summary>
+    [HttpPut("{campaign}/uncharted/systems/editions/{id:guid}/{approve:bool}"), Authorize(Policy=DashboardPolicies.AdminAccess)]
+    public async Task<IActionResult> Edition(string campaign,Guid id,bool approve,CancellationToken ct)
+    {
+        await store.ReviewAnnouncerAsync(campaign,id,approve,Actor,ct);
+        return NoContent();
+    }
+
+    /// <summary>Applies a reviewed campaign policy against its observed revision.</summary>
+    [HttpPut("{campaign}/uncharted/systems/setup"), Authorize(Policy=DashboardPolicies.AdminAccess)]
+    public async Task<IActionResult> Setup(string campaign,ShowSettings change,CancellationToken ct)
+        => Ok(await store.ConfigureSystemsAsync(campaign,change,ct));
+
+    /// <summary>Summarizes attendance and the current in-world clock for the GM.</summary>
+    [HttpGet("{campaign}/uncharted/systems/progression"), Authorize(Policy=DashboardPolicies.AdminAccess)]
+    public async Task<IActionResult> Progression(string campaign,CancellationToken ct) => Ok(await store.GetShowProgressAsync(campaign,ct));
+
+    /// <summary>Commits a GM phase, time or handoff decision and stores its receipt.</summary>
+    [HttpPost("{campaign}/uncharted/systems/progression"), Authorize(Policy=DashboardPolicies.AdminAccess)]
+    public async Task<IActionResult> Progression(string campaign,ShowClockCommand change,CancellationToken ct)
+        => Ok(await store.ChangeShowClockAsync(campaign,change,ct));
+
     /// <summary>Allows the existing dashboard to show the experimental exploration workspace.</summary>
     [HttpGet("uncharted/status")]
     public IActionResult Status() => NoContent();

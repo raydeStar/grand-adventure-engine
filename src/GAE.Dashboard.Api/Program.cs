@@ -243,6 +243,7 @@ builder.Services.AddSingleton<ILibraryWikiReader>(_ => new LibraryWikiReader(
     builder.Configuration.GetValue("FirstContact:Library:Wiki:MaxBytes", 4 * 1024 * 1024),
     builder.Configuration.GetValue("FirstContact:Library:Wiki:DelayMs", 750)));
 builder.Services.AddHostedService<LibraryIngestionService>();
+builder.Services.AddHostedService<CampaignAnnouncerService>();
 builder.Services.AddHttpClient<IFirstContactModel, FirstContactModel>(client => client.Timeout = TimeSpan.FromSeconds(60))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddHttpClient<IUnchartedModel, FirstContactModel>(client => client.Timeout = TimeSpan.FromSeconds(60))

@@ -673,6 +673,8 @@ internal sealed class ScriptedUnchartedModel : IUnchartedModel, IFirstContactMod
 {
     private static readonly ContactDraft[] Drafts =
     [
+        new("fact", "The Last Intermission", "rehearsal tool", "a paper thunder crank",
+            "The Last Intermission tests its rehearsal lamps with a paper thunder crank.", false),
         new("constraint", "the Department", "rule", "doors require local permission",
             "The rule of the Department is doors require local permission.", false),
         new("constraint", "Soundings of Arum", "rule", "water never runs uphill",
@@ -704,6 +706,9 @@ internal sealed class ScriptedUnchartedModel : IUnchartedModel, IFirstContactMod
 
     public Task<UnchartedDialogueChoice> SelectDialogueAsync(UnchartedDialogueInput input, CancellationToken ct)
         => DialogueSelector?.Invoke(input, ct) ?? throw new InvalidOperationException("Set the scripted dialogue selector.");
+
+    public Task<ShowCopy?> WriteShowCopyAsync(ShowCopyInput input,CancellationToken ct)
+        => Task.FromResult<ShowCopy?>(new("Conservator","Premature Confetti","invoice","Forecast With a Chance of Applause","The understudy bows to a passing drizzle."));
 
     internal void RaceNextRequests() => _race = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

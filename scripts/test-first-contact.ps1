@@ -4,6 +4,8 @@ param(
     [string] $ReasoningEffort = '',
     [switch] $Uncharted,
     [switch] $Library,
+    [switch] $SystemMalfunction,
+    [switch] $CheckLegacyBrowser,
     [switch] $Scripted,
     [switch] $CodexOAuth
 )
@@ -51,15 +53,16 @@ function Start-DemoDashboard([string] $Phase) {
 }
 
 function Invoke-DemoBrowser([string] $Scenario, [string] $Phase) {
-    $spec = if ($Library) { 'browser-tests/great-library.spec.js' }
+    $spec = if ($SystemMalfunction) { 'browser-tests/system-malfunction.spec.js' }
+        elseif ($Library) { 'browser-tests/great-library.spec.js' }
         elseif ($Uncharted) { 'browser-tests/uncharted.spec.js' }
         else { 'browser-tests/first-contact.spec.js' }
     & npm.cmd run test:e2e:safe -- $spec --project desktop-chromium --grep $Scenario --output (Join-Path $scratch $Phase)
     if ($LASTEXITCODE) { throw "Browser scenario failed. See the logs at $scratch." }
 }
 
-if ($Uncharted -and $Library) { throw 'Select one demonstration per run.' }
-if ($Scripted -and !($Uncharted -or $Library)) { throw 'Select Uncharted or Library for the scripted demonstration.' }
+if (@($Uncharted,$Library,$SystemMalfunction).Where({[bool]$_}).Count -gt 1) { throw 'Select one demonstration per run.' }
+if ($Scripted -and !($Uncharted -or $Library -or $SystemMalfunction)) { throw 'Select a campaign demonstration for the scripted model.' }
 if ($Scripted -and $CodexOAuth) { throw 'Select either the scripted model or Codex OAuth.' }
 if (!$Scripted -and !$CodexOAuth -and !$ModelName) { throw 'Specify -ModelName for a chat-completions model.' }
 if ($CodexOAuth) {
@@ -112,8 +115,8 @@ try {
         'FirstContact__Model__Endpoint' = $ModelEndpoint
         'FirstContact__Model__Name' = $ModelName
         'FirstContact__Model__ReasoningEffort' = $ReasoningEffort
-        'FirstContact__Uncharted__Enabled' = $Uncharted.ToString().ToLowerInvariant()
-        'FirstContact__Library__Enabled' = $Library.ToString().ToLowerInvariant()
+        'FirstContact__Uncharted__Enabled' = ($Uncharted -or $SystemMalfunction).ToString().ToLowerInvariant()
+        'FirstContact__Library__Enabled' = ($Library -or $SystemMalfunction).ToString().ToLowerInvariant()
         'DashboardAuth__Admin__Username' = 'demo-admin'
         'DashboardAuth__Admin__Password' = $adminPassword
         'DashboardAuth__User__Username' = 'demo-reader'
@@ -134,10 +137,13 @@ try {
         GAE_FIRST_CONTACT_BROWSER_CODEX = $CodexOAuth.ToString().ToLowerInvariant()
         GAE_UNCHARTED_BROWSER = $Uncharted.ToString().ToLowerInvariant()
         GAE_GREAT_LIBRARY_BROWSER = $Library.ToString().ToLowerInvariant()
+        GAE_SHOW_BROWSER = $SystemMalfunction.ToString().ToLowerInvariant()
         GAE_UNCHARTED_BROWSER_SCRIPTED = $Scripted.ToString().ToLowerInvariant()
         GAE_FIRST_CONTACT_BROWSER_PLAYER_PASSWORD = [guid]::NewGuid().ToString('N')
         GAE_DASHBOARD_ADMIN_USERNAME = 'demo-admin'
         GAE_DASHBOARD_ADMIN_PASSWORD = $adminPassword
+        GAE_DASHBOARD_USER_USERNAME = $appVariables['DashboardAuth__User__Username']
+        GAE_DASHBOARD_USER_PASSWORD = $appVariables['DashboardAuth__User__Password']
     }
     foreach ($key in $browserOptions.Keys) {
         $browserVariables[$key] = [Environment]::GetEnvironmentVariable($key)
@@ -145,17 +151,25 @@ try {
     }
     Write-Output "Demo artifacts are stored at $scratch"
     $app = Start-DemoDashboard 'first-contact'
-    $initial = if ($Library) { 'reviews.a.library.upload' }
+    $initial = if ($SystemMalfunction) { 'sets.up.the.studio' }
+        elseif ($Library) { 'reviews.a.library.upload' }
         elseif ($Uncharted) { 'plays.and.shares.an.uncharted.scene' }
         else { 'imports.reviewed.evidence' }
     Invoke-DemoBrowser $initial 'browser-first'
     Stop-Process -Id $app.Id
     $app.WaitForExit()
     $app = Start-DemoDashboard 'restart'
-    $resumed = if ($Library) { 'restores.reviewed.claims' }
+    $resumed = if ($SystemMalfunction) { 'recovers.the.prize' }
+        elseif ($Library) { 'restores.reviewed.claims' }
         elseif ($Uncharted) { 'recovers.the.uncharted.scene' }
         else { 'recovers.the.same.scene' }
     Invoke-DemoBrowser $resumed 'browser-restart'
+    if ($CheckLegacyBrowser) {
+        & npm.cmd run test:e2e:safe -- browser-tests/dashboard.spec.js --grep 'manual.Co-DM.messages' --max-failures=0 --output (Join-Path $scratch 'legacy-functional')
+        $functionalExit = $LASTEXITCODE
+        & npm.cmd run test:e2e:visual:safe -- --max-failures=0 --output (Join-Path $scratch 'legacy-visual')
+        if ($functionalExit -or $LASTEXITCODE) { throw "The separate legacy browser checks had failures. Artifacts: $scratch" }
+    }
 } finally {
     if ($null -ne $app -and !$app.HasExited) { Stop-Process -Id $app.Id }
     if ($null -ne $demoProvider -and !$demoProvider.HasExited) { Stop-Process -Id $demoProvider.Id }

@@ -464,7 +464,7 @@ public class DiscordBotService : IHostedService, IDiscordNotifier
                         return receipt.Id;
                 }
             }
-            var sent = await target.SendMessageAsync(delivery.Body, embed: new EmbedBuilder().WithFooter(marker).Build(),
+            var sent = await target.SendMessageAsync(delivery.Body, embed: UnchartedDiscordDispatcher.DeliveryEmbed(delivery),
                 options: options, allowedMentions: AllowedMentions.None);
             return sent.Id;
         }

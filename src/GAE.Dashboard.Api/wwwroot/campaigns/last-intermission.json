@@ -1,0 +1,22 @@
+{
+  "achievements": true, "lootBoxes": true, "audience": true, "sponsors": true,
+  "broadcasts": true, "progression": true, "playProfile": "source-anchors", "rewardBudget": 40,
+  "announcer": "The Continuity Desk",
+  "announcerVoice": "An understudy for a weather report trying to review a stage production. Make the scenery sound more employable than the host.",
+  "aiFlavor": true, "summaryEvery": 2,
+  "advertisement": "This interval is brought to you by Foldaway Weather. Fits beneath most seats.",
+  "milestones": [
+    {"id":"understudy","signal":"creative","thresholds":[1,2,4],"repeatEvery":3,"cooldown":1,"gold":2,"title":"Unscheduled Stagehand","description":"An improvised approach changed the set."},
+    {"id":"matinee","signal":"unusual","thresholds":[2],"repeatEvery":2,"cooldown":1,"gold":1,"title":"Matinee Exception","description":"The studio recorded another unconventional resolution."},
+    {"id":"location-scout","signal":"discovery","thresholds":[1,3],"repeatEvery":3,"cooldown":1,"gold":1,"title":"Under New Footage","description":"You reached a previously unseen set."}
+  ],
+  "pools": [{"id":"prop-cupboard","theme":"Understudy's Prop Tin","signal":"creative","every":1,
+    "table":[{"rarity":"common","weight":7,"item":"torch_1","gold":1},{"rarity":"rare","weight":3,"item":"torch_1","gold":3}]}],
+  "interests":{"creative":4,"unusual":2,"discovery":2,"mechanism":1,"social":3,"danger":1,"victory":3,"failure":-1},
+  "patrons":[{"id":"foldaway-weather","name":"Foldaway Weather","personality":"A raincoat cooperative whose members consider drizzle a speaking role.",
+    "interest":"creative","challenge":"Introduce the weather cooperative to one resident.","condition":"social","count":1,"window":4,
+    "gold":3,"minimumPopularity":0,"successStanding":2,"failureStanding":-1}],
+  "phases":[{"id":"dress-rehearsal","name":"Dress rehearsal","deadline":4,"checkpoint":"expedition-region","requiredPlayers":2},
+    {"id":"matinee","name":"The matinee","deadline":6,"checkpoint":"expedition-region","requiredPlayers":0}],
+  "safePlaces":["expedition-region"]
+}
