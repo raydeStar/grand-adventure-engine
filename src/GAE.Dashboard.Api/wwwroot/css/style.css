@@ -1075,6 +1075,31 @@ textarea { resize: vertical; min-height: 80px; }
 
 .player-select-panel.hidden { display: none; }
 
+#campaign-choices {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+#campaign-origin {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+#campaign-origin-form {
+  flex-shrink: 0;
+}
+
+#campaign-origin-draft h4,
+#campaign-origin-draft p {
+  margin: 0 0 0.5rem;
+}
+
+#campaign-origin-status[data-error="true"] { color: var(--bad); }
+
+#campaign-exit { text-decoration: none; }
+
+.choosing-campaign-origin .quick-commands { display: none; }
+
 /* ── Room panel (inside terminal output) ── */
 
 .room-panel {

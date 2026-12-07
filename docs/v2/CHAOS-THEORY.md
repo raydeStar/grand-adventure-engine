@@ -1017,3 +1017,22 @@ The office candidate used borrowed clocks to link anonymous returns, a false-chi
 The candidate reached 4/5 for repetition avoidance in both settings on both comparisons. Pooled turn acceptance was higher in both pairs, and every attempted route return succeeded. Keep the measured profile available for opt-in play. The story scores are assistant judgments from two matched comparisons and await human playtest feedback. [Try the playtest profile](DUNGEON-SPEAKS.md#try-the-opt-in-source-anchor-profile)
 
 The raw reports are `chaos-luna-anchors-long-control-2.trx` and `chaos-luna-anchors-long-candidate-2.trx`. The four anonymous repeat transcripts are at `TestResults/chaos-luna-anchor-choice-repeat-blind/transcripts`, with 64 planned turns in each. Scores were recorded before reading the separate arm key.
+
+## Department play in the original User Flow
+
+The December 6 playtest used a separate PostgreSQL campaign copy for each run, ChatGPT sign-in through Codex CLI, and `gpt-5.6-luna` at `xhigh`. The route started at a high-chaos origin, visited a generated gallery, questioned a resident, returned to the starting region and revisited the saved gallery.
+
+| What the player encounters | Recorded baseline | Final live playthrough |
+| --- | --- | --- |
+| Starting possessions | The preview offered a potion. The character received a Moon-Sugar Tart. | The preview named the tart and torch. Both appeared on the character sheet. |
+| First discovery | The story announced arrival. The room panel held the actual discovery. | The story described the rehearsal bell and the gated side door on first entry. The return took 64 ms and used the same location ID. |
+| Talking to an NPC | A successful check read the archive predicate aloud. | Orris Quill told the explorer when the audit begins and explained the local-permission rule. A failed request left his side door shut. |
+| Returning to a session | The journal repeated generic passage summaries. | All 12 commands, outcomes and recorded dice survived a fresh dashboard process. Replaying the final receipt added no event. |
+
+The first revision rejected one room proposal and made a failed conversation wait for inference. The second exposed a resident with the explorer's own name. The host now gives structurally invalid occupants one repair before committing a discovery, checks resident names against the active explorer, and resolves a failed established character's conversation check without calling the model. A scoped journal rechecks a spoken claim after authority changes. Another explorer sees the shared event summary.
+
+The final 12 turns committed in 73 seconds including onboarding and UI checks. The origin request took 20.0 seconds and the new gallery took 25.9 seconds at the provider. The failed conversation took 96 ms end to end. The six model calls reported 75,113 input tokens and 2,663 output tokens. The rolls included a declined conversation and a denied passage. These timings describe one route. In the separate Soundings of Arum dialogue panel, the scoped path answered all four fixed questions appropriately, including the unanswered question, with the shared scene unchanged.
+
+A second test character repeated the route on the same build. All 14 turns committed in 79 seconds. This time the resident granted local permission, the grille opened, and the explorer visited the Unsanctioned Snack Room and returned through both saved locations. The six calls reported 74,646 input and 3,116 output tokens. First discovery again took 26 seconds. The snack room's description restated its entrance requirement after the player had already satisfied it.
+
+Run `dotnet test GrandAdventureEngine.slnx -c Release` for the deterministic coverage and `.\scripts\test-first-contact.ps1 -Uncharted -Scripted` for two browser sessions and a dashboard restart. For live play, open the Department campaign from the original User Flow, choose a high-chaos origin, try a suggested action, follow an unfamiliar passage, ask a resident about the lift audit and reopen the journal. The names, rolls and access decision vary between games.

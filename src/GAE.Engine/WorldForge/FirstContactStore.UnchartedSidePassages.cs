@@ -15,7 +15,7 @@ public sealed partial class FirstContactStore
             throw new FirstContactException(502, "The proposed side passage needs a distinct place and a local controller, resident, or creature.");
 
         if (passage.Discovery is { } discovery &&
-            (!ValidWorldEntity(discovery) || discovery.Kind is not ("object" or "feature") ||
+            (EntityIssue(discovery) is not null || discovery.Kind is not ("object" or "feature") ||
              WorldKey(discovery.Name) == WorldKey(passage.Destination) || WorldKey(discovery.Name) == WorldKey(passage.Name) ||
              proposal.Entities.Any(entity => WorldKey(entity.Name) == WorldKey(discovery.Name))))
             throw new FirstContactException(502, "The side passage needs a distinct object or fixture in its destination.");

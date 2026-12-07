@@ -48,7 +48,8 @@ public sealed record UnchartedAgendaDraft(string Npc, string Fixture, string Goa
 
 /// <summary>Gives a resident the current question and the details they can disclose.</summary>
 public sealed record UnchartedDialogueInput(string Speaker, string Voice, UnchartedPersonality Personality,
-    string Topic, IReadOnlyList<ContactChoice> Details);
+    string Topic, IReadOnlyList<ContactChoice> Details, string SpeakerDescription = "",
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VoiceLine = null);
 
 /// <summary>Selects a host-supplied detail and a delivery without authoring facts or effects.</summary>
 public sealed record UnchartedDialogueChoice(string Detail, string Delivery);
@@ -101,7 +102,10 @@ public sealed record UnchartedRulesetChoice(string WorldId, string Name, int Sta
 public sealed record UnchartedRulesetSelection(string WorldId, string? Revision, bool Locked, IReadOnlyList<UnchartedRulesetChoice> Choices);
 
 /// <summary>Shows committed history visible to the requesting explorer.</summary>
-public sealed record UnchartedJournalEntry(DateTimeOffset At, string Place, string Event);
+public sealed record UnchartedJournalEntry(DateTimeOffset At, string Place, string Event,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ActionId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Command = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedResult? Turn = null);
 
 /// <summary>Identifies an already reachable place the model may propose connecting to.</summary>
 public sealed record UnchartedLandmark(string Id, string Name, string Kind, string? ParentId);
@@ -127,7 +131,9 @@ public sealed record UnchartedInput(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedEncounterFocus? EncounterFocus = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<UnchartedKnownResident>? KnownResidents = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedRoomLead? RoomLead = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ContactChoice>? ArrivalAnchors = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ContactChoice>? ArrivalAnchors = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Correction = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnchartedProposal? PreviousProposal = null);
 
 /// <summary>Describes an existing room entity and a currently supported action the explorer can choose.</summary>
 public sealed record UnchartedRoomLead(string EntityId, string Name, string Command, string Context);
@@ -170,7 +176,8 @@ public sealed record UnchartedOriginRules(IReadOnlyList<string> Items, IReadOnly
 public sealed record UnchartedOriginInput(
     string Mode, string Description, string Campaign, string Voice, UnchartedPersonality Personality,
     UnchartedOriginRules Rules, IReadOnlyList<ContactChoice> Evidence, IReadOnlyList<UnchartedGmFact> Facts,
-    IReadOnlyList<string> Timeline, UnchartedOriginDraft? Previous, string Variation);
+    IReadOnlyList<string> Timeline, UnchartedOriginDraft? Previous, string Variation,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Correction = null);
 
 /// <summary>Proposes private starting circumstances. The engine validates possession and proficiency choices.</summary>
 public sealed record UnchartedOriginDraft(

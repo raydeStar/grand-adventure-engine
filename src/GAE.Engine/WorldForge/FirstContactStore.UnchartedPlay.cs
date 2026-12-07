@@ -34,7 +34,7 @@ public sealed partial class FirstContactStore
     }
     private sealed record WorldReceipt(UnchartedTurn Request, UnchartedResult Result);
     private sealed record TurnEffect(string Outcome, string Message, string Summary, UnchartedCheck? Check = null,
-        IReadOnlyList<UnchartedRoll>? Rolls = null, string? NewAgendaNpc = null, string? RoomAction = null);
+        IReadOnlyList<UnchartedRoll>? Rolls = null, string? NewAgendaNpc = null, string? RoomAction = null, bool FirstVisit = false);
     private sealed record WorldProposal(long Epoch, UnchartedProposal Draft, IReadOnlyList<ContactEntry> Context,
         UnchartedEncounterFocus? EncounterFocus = null, UnchartedKnownResident? ClueResident = null);
 
@@ -85,18 +85,24 @@ public sealed partial class FirstContactStore
 
         WorldProposal? proposed = null;
         GroundedReply? groundedReply = null;
+        (UnchartedCheck Check, UnchartedRoll[] Rolls)? conversationRoll = null;
         var observation = intent.Kind == WorldIntentKind.Observe;
         var wasProbed = intent.Expands && edge is null && !observation
             ? await ReadProbeAsync(c, null, campaign, scene.Current.Place.Id, intent.Probe, ct)
             : null;
-        var speaker = intent.Dialogue is not null && MatchEntity(scene, intent) is { Kind: "npc" } npc ? npc : null;
+        var opening = uncharted.GroundedDialogueEnabled && intent.Kind == WorldIntentKind.Negotiate && intent.Dialogue is null;
+        var speaker = (intent.Dialogue is not null || opening) && MatchEntity(scene, intent) is { Kind: "npc" } npc ? npc : null;
         var dialogue = speaker is not null && RequestedSidePassage(scene, intent, speaker) is null;
         var mayExpand = intent.Expands && intent.Key.Length != 0 && intent.Key != "back" && edge is null && wasProbed is null &&
             MatchEntity(scene, intent) is null;
-        if ((mayExpand || dialogue) && await ActiveEncounterAsync(c, null, campaign, actor, ct) is null)
+        var canPlan = (mayExpand || dialogue) && await ActiveEncounterAsync(c, null, campaign, actor, ct) is null;
+        if (canPlan && dialogue && uncharted.GroundedDialogueEnabled &&
+            await ReadRpgCharacterAsync(db, c, null, campaign, actor, ct, track: false) is { } explorer)
+            conversationRoll = RollWorldCheck("negotiate", explorer);
+        if (canPlan && conversationRoll?.Check.Success != false)
         {
             var state = await UnchartedCampaignAsync(c, campaign, ct);
-            var canon = (await EvidenceAsync(c, campaign, dialogue ? actor : "", false, speaker?.Id, ct,
+            var canon = opening ? [] : (await EvidenceAsync(c, campaign, dialogue ? actor : "", false, speaker?.Id, ct,
                 new EvidenceQuery($"{scene.Scene.Place.Name} {intent.Target} {intent.Dialogue}", 40, IncludeConstraints: true))).ToArray();
             var context = SelectWorldContext(canon, scene, intent);
             var profile = await PersonalityAsync(c, campaign, ct);
@@ -105,8 +111,9 @@ public sealed partial class FirstContactStore
             {
                 var fulfilledFixture = uncharted.AgendasEnabled
                     ? await ReadFulfilledFixtureAsync(c, campaign, speaker.Id, actor, ct) : null;
+                var topic = intent.Dialogue ?? "Opening conversation. What needs attention here?";
                 groundedReply = await PlanGroundedReplyAsync(db, state.Epoch, state.Voice, profile, modelScene,
-                    speaker, intent.Dialogue!, context, fulfilledFixture, ct);
+                    speaker, topic, context, fulfilledFixture, opening, ct);
             }
             else
             {
@@ -133,9 +140,15 @@ public sealed partial class FirstContactStore
                     knownResidents is { Count: > 0 } ? knownResidents : null, roomLead,
                     anchors.Length == 0 ? null : anchors.Select(anchor =>
                         new ContactChoice(anchor.Id, $"{anchor.Subject} {anchor.Predicate} {anchor.Value}")).ToArray());
+                // The actor's private name stays on the host. A proposed resident must be someone else.
+                var actorOrigin = (await ReadOriginAsync(c, null, campaign, actor, null, ct))?.Origin;
+                var actorName = actorOrigin is { Accepted: true } ? actorOrigin.Draft.Name : actor;
                 await db.Database.CloseConnectionAsync();
                 var draft = await uncharted.ProposeAsync(input, ct);
-                ValidateWorldProposal(draft, intent, canon, scene.Current.Place.Name);
+                if (draft is { Outcome: "region" or "location" or "sublocation" or "encounter" } &&
+                    OccupantIssue(draft.Entities, actorName) is { } correction)
+                    draft = await uncharted.ProposeAsync(input with { Correction = correction, PreviousProposal = draft }, ct);
+                ValidateWorldProposal(draft, intent, canon, scene.Current.Place.Name, actorName);
                 if (!string.IsNullOrEmpty(draft.ArrivalAnchorId))
                 {
                     var anchor = anchors.FirstOrDefault(entry => entry.Id == draft.ArrivalAnchorId);
@@ -201,6 +214,7 @@ public sealed partial class FirstContactStore
             origin?.Accepted == true ? origin.Draft : null, ct);
 
         TurnEffect effect;
+        JournalDisclosure? disclosure = null;
         var rpgEffect = await ResolveRpgActionAsync(c, tx, campaign, actor, current, intent, member, turn.ActionId, ct);
         var appliedProposal = false;
         if (rpgEffect is not null)
@@ -213,7 +227,10 @@ public sealed partial class FirstContactStore
             effect = probe;
         else if (MatchEntity(current, intent) is { } entity)
         {
-            effect = await InteractWorldEntityAsync(c, tx, campaign, current, intent, entity, member, ct);
+            if (conversationRoll is { } planned && (speaker?.Id != entity.Id ||
+                CheckTerms("negotiate", member) != (planned.Rolls[0].Modifier, planned.Check.Difficulty)))
+                throw Conflict("Your conversation changed. Try speaking to the resident again.");
+            effect = await InteractWorldEntityAsync(c, tx, campaign, current, intent, entity, member, conversationRoll, ct);
             if (uncharted.ClueFollowUpsEnabled && intent.Kind == WorldIntentKind.Inspect && entity.Kind == "object" &&
                 await DiscoverClueAsync(c, tx, campaign, actor, current.Current, entity.Id, ct) is { } hint)
                 effect = effect with { Message = $"{effect.Message} {hint}" };
@@ -221,14 +238,26 @@ public sealed partial class FirstContactStore
             {
                 if (groundedReply.Epoch != currentCanon.Epoch || groundedReply.Speaker != entity.Id)
                     throw Conflict("The setting changed during your conversation. Try again.");
-                effect = effect with { Message = groundedReply.Message, Summary = $"An explorer spoke with {entity.Name}." };
+                disclosure = groundedReply.Detail?.Claim is { } claim
+                    ? new JournalDisclosure(currentCanon.Epoch, entity.Id, claim.Citation.SourceId, claim.Id, claim.Value)
+                    : new JournalDisclosure(null);
+                effect = effect with { Message = groundedReply.Message, Summary = $"An explorer spoke with {entity.Name}.",
+                    RoomAction = groundedReply.Detail?.Action };
             }
             else if (dialogue && proposed is not null && effect.Check?.Success == true)
             {
                 if (proposed.Epoch != currentCanon.Epoch)
                     throw Conflict("The reviewed setting changed during your conversation. Try again.");
                 effect = effect with { Message = proposed.Draft.Description, Summary = $"An explorer spoke with {entity.Name}." };
+                disclosure = new JournalDisclosure(currentCanon.Epoch);
                 appliedProposal = true;
+            }
+            else if (dialogue && uncharted.GroundedDialogueEnabled && effect.Check?.Success == false)
+            {
+                var lead = current.Scene.Entities.FirstOrDefault(item => item.Kind is "feature" or "object") ?? entity;
+                var next = lead.Id == entity.Id ? $"You can still take a closer look at {entity.Name}."
+                    : $"You can still examine {lead.Name}.";
+                effect = effect with { Message = $"{entity.Name} keeps their counsel. {next}", RoomAction = $"inspect {lead.Name}" };
             }
         }
         else if (proposed is not null)
@@ -246,6 +275,8 @@ public sealed partial class FirstContactStore
 
         effect = await AdvanceAgendasAsync(c, tx, campaign, actor, current, intent, effect, ct);
         var after = await UnchartedSnapshotAsync(c, tx, campaign, actor, ct);
+        if (effect.FirstVisit && after.Current.Place.Provenance != "campaign")
+            effect = effect with { Message = $"{effect.Message} {after.Current.Place.Description}" };
         var achievement = await AwardForTurnAsync(c, tx, campaign, actor, member, current, after, effect,
             appliedProposal ? proposed?.Draft.Note?.Concept : null, ct);
         if (achievement is not null)
@@ -254,9 +285,10 @@ public sealed partial class FirstContactStore
         var result = new UnchartedResult(effect.Outcome, effect.Message, after.Current.Place.Id, after.Scene.Version,
             effect.Check, effect.Rolls, effect.RoomAction);
         await WriteAsync(c, tx, """
-            INSERT INTO uc_event(campaign,actor,id,place,request,result,summary) VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7)
+            INSERT INTO uc_event(campaign,actor,id,place,request,result,summary)
+            VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb || jsonb_strip_nulls(jsonb_build_object('journalDisclosure',$8::jsonb)),$7)
             """, ct, campaign, actor, turn.ActionId, current.Current.Place.Id, JsonSerializer.Serialize(turn, Json),
-            JsonSerializer.Serialize(result, Json), effect.Summary);
+            JsonSerializer.Serialize(result, Json), effect.Summary, JsonSerializer.Serialize(disclosure, Json));
         await QueueDiscordAnnouncementAsync(c, tx, campaign, actor, turn, current, after, effect, ct);
         await RememberOutcomeAsync(c, tx, campaign, actor, turn, intent, appliedProposal ? proposed : null, current, after, effect, ct);
         await tx.CommitAsync(ct);
@@ -358,7 +390,7 @@ public sealed partial class FirstContactStore
     }
 
     private static void ValidateWorldProposal(UnchartedProposal proposal, WorldIntent intent, ContactEntry[] canon,
-        string? currentName = null)
+        string? currentName = null, string? actorName = null)
     {
         if (proposal is null || !intent.AllowedOutcomes.Contains(proposal.Outcome) ||
             !Fits(proposal.Description, 600) || proposal.Access is not ("open" or "climb" or "control") ||
@@ -369,9 +401,8 @@ public sealed partial class FirstContactStore
         if ((proposal.Outcome == "connection") != (proposal.ExistingPlaceId.Length != 0) ||
             (proposal.Outcome is "nothing" or "obstacle" or "connection") && proposal.Entities.Count != 0)
             throw new FirstContactException(502, "The proposed operation has incompatible fields.");
-        if (proposal.Entities.Any(entity => !ValidWorldEntity(entity)) ||
-            proposal.Entities.Select(entity => WorldKey(entity.Name)).Distinct().Count() != proposal.Entities.Count)
-            throw new FirstContactException(502, "The proposed occupants need distinct names and safe entity kinds.");
+        if (OccupantIssue(proposal.Entities, actorName) is { } issue)
+            throw new FirstContactException(502, issue);
         var names = proposal.Entities.Select(entity => (entity.Name, entity.Kind)).ToList();
         if (proposal.Outcome is "region" or "location" or "sublocation")
             names.Add((proposal.Name, proposal.Outcome == "region" ? "region" : "location"));
@@ -394,9 +425,28 @@ public sealed partial class FirstContactStore
             throw new FirstContactException(502, "The proposal relocates an entity whose position is established by canon.");
     }
 
-    private static bool ValidWorldEntity(UnchartedEntityDraft? entity)
-        => entity is not null && entity.Kind is "npc" or "creature" or "object" or "feature" &&
-            Fits(entity.Name, 80) && WorldKey(entity.Name).Length != 0 && Fits(entity.Description, 260);
+    private static string? OccupantIssue(IReadOnlyList<UnchartedEntityDraft>? entities, string? actorName = null)
+    {
+        if (entities is null || entities.Count > 3) return "Include an entities array containing at most three occupants.";
+        foreach (var entity in entities)
+        {
+            if (EntityIssue(entity) is { } issue) return issue;
+            if (actorName is not null && entity.Kind == "npc" && WorldKey(entity.Name) == WorldKey(actorName))
+                return $"Rename the resident currently proposed as {entity.Name} and update references to them.";
+        }
+        return entities.Select(entity => WorldKey(entity.Name)).Distinct().Count() == entities.Count
+            ? null : "Give each occupant a distinct name. Update any gatekeeper or clue reference to match.";
+    }
+
+    private static string? EntityIssue(UnchartedEntityDraft? entity)
+    {
+        if (entity is null || entity.Kind is not ("npc" or "creature" or "object" or "feature"))
+            return "Give each occupant an allowed kind: npc, creature, object, or feature.";
+        if (!Fits(entity.Name, 80) || WorldKey(entity.Name).Length == 0)
+            return "Give each occupant a recognizable name within 80 characters.";
+        return Fits(entity.Description, 260) ? null
+            : "Give each occupant a nonblank description of at most 260 characters, including any quoted speech.";
+    }
 
     private static bool RelocatesCanonicalEntity(IEnumerable<ContactEntry> canon, string name, string place)
         => canon.Any(entry => entry.Kind == "relationship" && WorldKey(entry.Predicate) == "at" &&
@@ -553,13 +603,14 @@ public sealed partial class FirstContactStore
         var (check, rolls) = edge.Access == "climb" ? RollWorldCheck("climb", member) : (null, null);
         if (check is { Success: false })
             return new TurnEffect("blocked", "You lose your purchase and stay where you are.", "A climb attempt fell short.", check, rolls);
-        await ArriveUnchartedAsync(c, tx, campaign, actor, edge.TargetId, current.Current.Place.Id, ct);
+        var firstVisit = await ArriveUnchartedAsync(c, tx, campaign, actor, edge.TargetId, current.Current.Place.Id, ct);
         var summary = current.Current.Owner.Length == 0 ? "An expedition took a passage." : "An explorer continued their introduction.";
-        return new TurnEffect("arrived", $"You reach {edge.TargetName}.", summary, check, rolls);
+        return new TurnEffect("arrived", $"You reach {edge.TargetName}.", summary, check, rolls, FirstVisit: firstVisit);
     }
 
     private async Task<TurnEffect> InteractWorldEntityAsync(NpgsqlConnection c, NpgsqlTransaction tx, string campaign,
-        WorldSnapshot current, WorldIntent intent, UnchartedEntity entity, RpgCharacter member, CancellationToken ct)
+        WorldSnapshot current, WorldIntent intent, UnchartedEntity entity, RpgCharacter member,
+        (UnchartedCheck Check, UnchartedRoll[] Rolls)? conversationRoll, CancellationToken ct)
     {
         if (RequestedSidePassage(current, intent, entity) is { } passage)
             return await NegotiateSidePassageAsync(c, tx, campaign, current, passage, entity, member, ct);
@@ -581,7 +632,7 @@ public sealed partial class FirstContactStore
         }
         if (intent.Kind is WorldIntentKind.Negotiate or WorldIntentKind.Follow && entity.Kind is "npc" or "creature")
         {
-            var (check, rolls) = RollWorldCheck(intent.Kind == WorldIntentKind.Negotiate ? "negotiate" : "follow", member);
+            var (check, rolls) = conversationRoll ?? RollWorldCheck(intent.Kind == WorldIntentKind.Negotiate ? "negotiate" : "follow", member);
             var message = intent.Kind == WorldIntentKind.Negotiate
                 ? (check.Success ? $"{entity.Name} agrees to hear you out." : $"{entity.Name} keeps a wary distance.")
                 : (check.Success ? $"You watch {entity.Name} closely, but they stay here." : $"{entity.Name} notices you and stops.");
@@ -591,6 +642,14 @@ public sealed partial class FirstContactStore
     }
 
     private (UnchartedCheck Check, UnchartedRoll[] Rolls) RollWorldCheck(string skill, RpgCharacter member)
+    {
+        var (modifier, difficulty) = CheckTerms(skill, member);
+        var roll = dice.RollSkillCheck(skill, modifier);
+        var success = roll.Total >= difficulty;
+        return (new UnchartedCheck(skill, roll.Total, difficulty, success), [RecordRoll(roll, difficulty, success)]);
+    }
+
+    private static (int Modifier, int Difficulty) CheckTerms(string skill, RpgCharacter member)
     {
         var ruleset = member.Rules.Rules;
         var config = ruleset.SkillChecks;
@@ -603,9 +662,7 @@ public sealed partial class FirstContactStore
             ? ruleset.Combat.ProficiencyBaseBonus : 0;
         var modifier = member.Player.GetModifier(stat, ruleset.EffectiveBaseline) + proficiency;
         var difficulty = config.DifficultyClasses.GetValueOrDefault("medium", 12);
-        var roll = dice.RollSkillCheck(skill, modifier);
-        var success = roll.Total >= difficulty;
-        return (new UnchartedCheck(skill, roll.Total, difficulty, success), [RecordRoll(roll, difficulty, success)]);
+        return (modifier, difficulty);
     }
 
     private static TurnEffect ObserveWorld(WorldSnapshot current, WorldIntent intent)

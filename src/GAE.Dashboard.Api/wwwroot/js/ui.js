@@ -716,7 +716,7 @@ const UI = {
 
     let html = '';
 
-    const cleanedNarration = this._stripRoomMetadata(entry.narration);
+    const cleanedNarration = this._stripRoomMetadata(entry.narration, entry.sceneNarration);
     const cleanedMechanicalSummary = this._stripRoomMetadata(entry.mechanicalSummary);
     const commandText = this._extractCommandText(entry, cleanedMechanicalSummary);
     const normalizedCommand = commandText ? this._normalizeRoomLine(commandText) : '';
@@ -743,7 +743,7 @@ const UI = {
     const awaitingNarration = this.isDeferredPlaceholder(cleanedNarration);
     if (awaitingNarration) node.classList.add('awaiting-narration');
 
-    const streamNarration = animate && cleanedNarration && !awaitingNarration;
+    const streamNarration = animate && !entry.instant && cleanedNarration && !awaitingNarration;
     if (cleanedNarration && !streamNarration) {
       html += `<div class="story-narration">${this.formatNarration(cleanedNarration)}</div>`;
     }
@@ -2241,7 +2241,7 @@ const UI = {
     return safe;
   },
 
-  _summarizeCounts(entities) {
+  _summarizeCounts(entities, escape = true) {
     if (!entities.length) return '';
     // A Map, not a plain object: entity names come from the narrator, and one that collides with
     // an Object.prototype key ("constructor", "__proto__") would corrupt or silently drop the tally.
@@ -2251,7 +2251,10 @@ const UI = {
       counts.set(name, (counts.get(name) || 0) + (ent.quantity || 1));
     }
     return Array.from(counts)
-      .map(([name, count]) => count > 1 ? `${this.esc(name)} (x${count})` : this.esc(name))
+      .map(([name, count]) => {
+        const label = escape ? this.esc(name) : name;
+        return count > 1 ? `${label} (x${count})` : label;
+      })
       .join(', ');
   },
 
@@ -2413,7 +2416,7 @@ const UI = {
     return covered.length >= sentences.length * 0.6;
   },
 
-  _stripRoomMetadata(text) {
+  _stripRoomMetadata(text, keepSceneDescription = false) {
     if (!text) {
       return '';
     }
@@ -2493,7 +2496,7 @@ const UI = {
         continue;
       }
 
-      if (roomDescription && normalized === roomDescription) {
+      if (!keepSceneDescription && roomDescription && normalized === roomDescription) {
         continue;
       }
 

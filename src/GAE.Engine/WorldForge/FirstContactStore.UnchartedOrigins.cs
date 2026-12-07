@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GAE.Core.Registry;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -15,7 +16,7 @@ public sealed partial class FirstContactStore
         var c = Connection(db);
         actor = Normalize(actor);
         await RequireMemberAsync(c, null, campaign, actor, ct);
-        var origin = (await ReadOriginAsync(c, null, campaign, actor, null, ct))?.Origin;
+        var origin = (await ReadOriginAsync(c, null, campaign, actor, null, ct, resolveGear: true))?.Origin;
         var started = await SingleAsync(c, null, "SELECT place FROM uc_position WHERE campaign=$1 AND actor=$2",
             r => r.GetString(0), ct, campaign, actor) is not null;
         return new UnchartedOriginStatus(origin, !started && origin?.Accepted != true);
@@ -33,10 +34,10 @@ public sealed partial class FirstContactStore
         var c = Connection(db);
         actor = Normalize(actor);
         await RequireMemberAsync(c, null, campaign, actor, ct);
-        var receipt = await ReadOriginAsync(c, null, campaign, actor, request.RequestId, ct);
+        var receipt = await ReadOriginAsync(c, null, campaign, actor, request.RequestId, ct, resolveGear: true);
         if (receipt is not null)
             return ReplayOrigin(receipt, request);
-        var prior = await ReadOriginAsync(c, null, campaign, actor, null, ct);
+        var prior = await ReadOriginAsync(c, null, campaign, actor, null, ct, resolveGear: true);
         await RequireOriginDraftAsync(c, null, campaign, actor, prior, request.ExpectedRevision, ct);
         var state = await UnchartedCampaignAsync(c, campaign, ct);
         var query = string.IsNullOrWhiteSpace(request.Description) ? state.Name : request.Description;
@@ -45,20 +46,20 @@ public sealed partial class FirstContactStore
             .Where(entry => !entry.Inference && !entry.Contradiction)
             .OrderByDescending(entry => entry.Kind == "constraint").Take(15)
             .Select(entry => new ContactChoice(entry.Id, $"{entry.Subject} {entry.Predicate} {entry.Value}")).ToArray();
-        var limits = OriginRules(await GetRpgRulesAsync(c, null, campaign, ct));
+        var snapshot = await GetRpgRulesAsync(c, null, campaign, ct);
+        var limits = OriginRules(snapshot);
         var input = new UnchartedOriginInput(request.Mode, request.Description, state.Name, state.Voice,
             await PersonalityAsync(c, campaign, ct), limits, evidence, await GmFactsAsync(c, null, campaign, ct),
             await UnchartedTimelineAsync(c, campaign, ct), prior?.Origin.Draft, request.RequestId.ToString("N"));
         await db.Database.CloseConnectionAsync();
-        var proposed = await uncharted.ProposeOriginAsync(input, ct);
-        ValidateOrigin(proposed);
-        var cleaned = LimitOrigin(proposed, limits);
+        var proposed = await ProposeValidatedOriginAsync(input, ct);
+        var cleaned = LimitOrigin(proposed, limits, snapshot);
         var preview = new UnchartedOrigin((prior?.Origin.Revision ?? 0) + 1, cleaned.Draft, cleaned.Declined, false, null);
 
         await db.Database.OpenConnectionAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         var locked = await LockCampaignAsync(c, tx, campaign, ct);
-        receipt = await ReadOriginAsync(c, tx, campaign, actor, request.RequestId, ct);
+        receipt = await ReadOriginAsync(c, tx, campaign, actor, request.RequestId, ct, resolveGear: true);
         if (receipt is not null)
             return ReplayOrigin(receipt, request);
         prior = await ReadOriginAsync(c, tx, campaign, actor, null, ct);
@@ -85,7 +86,7 @@ public sealed partial class FirstContactStore
         await using var tx = await c.BeginTransactionAsync(ct);
         var state = await LockCampaignAsync(c, tx, campaign, ct);
         await RequireMemberAsync(c, tx, campaign, actor, ct);
-        var preview = await ReadOriginAsync(c, tx, campaign, actor, null, ct) ?? throw Missing("No origin has been previewed.");
+        var preview = await ReadOriginAsync(c, tx, campaign, actor, null, ct, resolveGear: true) ?? throw Missing("No origin has been previewed.");
         if (preview.Origin.Revision != revision)
             throw Conflict("Review the latest origin draft before accepting.");
         if (preview.Origin.Accepted)
@@ -94,14 +95,15 @@ public sealed partial class FirstContactStore
         await RequireOriginDraftAsync(c, tx, campaign, actor, preview, revision, ct);
         if (preview.Epoch != state.Epoch)
             throw Conflict("The setting changed after this preview. Revise it before accepting.");
-        var cleaned = LimitOrigin(preview.Origin.Draft, OriginRules(await GetRpgRulesAsync(c, tx, campaign, ct)));
+        var snapshot = await GetRpgRulesAsync(c, tx, campaign, ct);
+        var cleaned = LimitOrigin(preview.Origin.Draft, OriginRules(snapshot), snapshot);
         if (cleaned.Declined.Count > 0)
             throw Conflict("Starting allowances changed. Preview the origin again.");
 
         var campaignName = await SingleAsync(c, tx, "SELECT name FROM fc_campaign WHERE id=$1",
             r => r.GetString(0), ct, campaign) ?? throw Missing("Unknown campaign.");
         await InsertPlaceAsync(c, tx, campaign, Region(campaignName), "", ct);
-        var draft = preview.Origin.Draft;
+        var draft = cleaned.Draft;
         var place = new UnchartedPlace(WorldId("origin", actor), RegionId, draft.StartingPlace, "sublocation",
             draft.Circumstances + " " + draft.Hook, "generated-origin", []);
         await InsertPlaceAsync(c, tx, campaign, place, actor, ct);
@@ -126,8 +128,8 @@ public sealed partial class FirstContactStore
             throw Conflict("The origin draft changed. Review the current preview.");
     }
 
-    private static Task<OriginRecord?> ReadOriginAsync(NpgsqlConnection c, NpgsqlTransaction? tx, string campaign,
-        string actor, Guid? requestId, CancellationToken ct)
+    private async Task<OriginRecord?> ReadOriginAsync(NpgsqlConnection c, NpgsqlTransaction? tx, string campaign,
+        string actor, Guid? requestId, CancellationToken ct, bool resolveGear = false)
     {
         const string head = """
             SELECT d.request,d.draft,d.canon_epoch,a.place
@@ -142,9 +144,15 @@ public sealed partial class FirstContactStore
                 preview = preview with { Accepted = true, StartingPlaceId = r.GetString(3) };
             return new OriginRecord(ReadJson<UnchartedOriginRequest>(r.GetString(0)), preview, r.GetInt64(2));
         }
-        return requestId is { } id
-            ? SingleAsync(c, tx, head + " AND d.request_id=$3", Read, ct, campaign, actor, id)
-            : SingleAsync(c, tx, head + " ORDER BY d.revision DESC LIMIT 1", Read, ct, campaign, actor);
+        var record = requestId is { } id
+            ? await SingleAsync(c, tx, head + " AND d.request_id=$3", Read, ct, campaign, actor, id)
+            : await SingleAsync(c, tx, head + " ORDER BY d.revision DESC LIMIT 1", Read, ct, campaign, actor);
+        if (!resolveGear || record is null || record.Origin.Draft.Possessions.Count == 0)
+            return record;
+        var ruleset = await GetRpgRulesAsync(c, tx, campaign, ct);
+        var draft = record.Origin.Draft;
+        var items = draft.Possessions.Select(name => OriginItemName(ruleset, name)).ToArray();
+        return record with { Origin = record.Origin with { Draft = draft with { Possessions = items } } };
     }
 
     private static UnchartedOrigin ReplayOrigin(OriginRecord record, UnchartedOriginRequest request)
@@ -154,15 +162,14 @@ public sealed partial class FirstContactStore
     {
         var ruleset = snapshot.Rules;
         var level = Math.Clamp(ruleset.CharacterCreation.StartingLevel, 1, Math.Max(1, ruleset.Leveling.MaxLevel));
-        var items = ruleset.CharacterCreation.StartingItems.Where(name =>
-            PickItemTemplate(snapshot, name) is { } item && item.RequiredLevel <= level && item.RequiredClasses.Count == 0);
+        var items = StartingTemplates(snapshot, level).Select(item => item.Name);
         return new UnchartedOriginRules(items.Distinct(StringComparer.OrdinalIgnoreCase).Take(32).ToArray(),
             ruleset.SkillChecks.StatMapping.Keys.Concat(ruleset.SkillChecks.SocialSkills.Keys)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Take(32).ToArray(), level);
     }
 
     private static (UnchartedOriginDraft Draft, IReadOnlyList<string> Declined) LimitOrigin(
-        UnchartedOriginDraft proposed, UnchartedOriginRules limits)
+        UnchartedOriginDraft proposed, UnchartedOriginRules limits, RpgRules snapshot)
     {
         var declined = new List<string>();
         string[] Allow(IEnumerable<string> requested, IReadOnlyList<string> permitted, int max)
@@ -179,19 +186,69 @@ public sealed partial class FirstContactStore
             return [.. allowed];
         }
         var safe = proposed with {
-            Possessions = Allow(proposed.Possessions, limits.Items, 2),
+            Possessions = Allow(proposed.Possessions.Select(name => OriginItemName(snapshot, name)), limits.Items, 2),
             Proficiencies = Allow(proposed.Proficiencies, limits.Skills, 1)
         };
         return (safe, declined);
     }
 
+    // Earlier drafts used ruleset labels such as "Potion". Resolve only aliases the GM actually allowed.
+    private static string OriginItemName(RpgRules snapshot, string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "";
+        name = name.Trim();
+        return snapshot.Rules.CharacterCreation.StartingItems.Contains(name, StringComparer.OrdinalIgnoreCase)
+            ? PickItemTemplate(snapshot, name)?.Name ?? name : name;
+    }
+
+    private static IEnumerable<ItemTemplate> StartingTemplates(RpgRules snapshot, int level)
+        => snapshot.Rules.CharacterCreation.StartingItems.Select(name => PickItemTemplate(snapshot, name))
+            .OfType<ItemTemplate>().Where(item => item.RequiredLevel <= level && item.RequiredClasses.Count == 0);
+
+    // Repair one invalid draft before creating a preview receipt or touching campaign state.
+    private async Task<UnchartedOriginDraft> ProposeValidatedOriginAsync(UnchartedOriginInput input, CancellationToken ct)
+    {
+        var proposed = await uncharted.ProposeOriginAsync(input, ct);
+        try
+        {
+            ValidateOrigin(proposed);
+            return proposed;
+        }
+        catch (FirstContactException error) when (error.Status == 502)
+        {
+            proposed = await uncharted.ProposeOriginAsync(input with { Correction = error.Message }, ct);
+        }
+        try
+        {
+            ValidateOrigin(proposed);
+            return proposed;
+        }
+        catch (FirstContactException error) when (error.Status == 502)
+        {
+            throw new FirstContactException(502, "The narrator couldn't complete a valid origin. Preview again to try a new draft.");
+        }
+    }
+
     private static void ValidateOrigin(UnchartedOriginDraft draft)
     {
-        if (draft is null || !Fits(draft.Name, 60) || !Fits(draft.Background, 700) || !Fits(draft.StartingPlace, 90) ||
-            WorldKey(draft.StartingPlace).Length == 0 || !Fits(draft.Circumstances, 400) || !Fits(draft.Hook, 180) ||
-            draft.Possessions is null || draft.Possessions.Count > 12 || draft.Proficiencies is null || draft.Proficiencies.Count > 12)
-            throw new FirstContactException(502, "The model did not provide a complete origin preview.");
+        if (draft is null)
+            throw new FirstContactException(502, "Return a complete origin object.");
+        CheckText(draft.Name, "name", 60);
+        CheckText(draft.Background, "background", 700);
+        CheckText(draft.StartingPlace, "startingPlace", 90);
+        CheckText(draft.Circumstances, "circumstances", 400);
+        CheckText(draft.Hook, "hook", 180);
+        if (WorldKey(draft.StartingPlace).Length == 0)
+            throw new FirstContactException(502, "Give startingPlace a recognizable name.");
+        if (draft.Possessions is null || draft.Possessions.Count > 12 || draft.Proficiencies is null || draft.Proficiencies.Count > 12)
+            throw new FirstContactException(502, "Include a possessions array and a proficiencies array within the limits.");
         ValidateWorldProposal(new UnchartedProposal("encounter", "", draft.Circumstances, "open", "", draft.Entities),
-            new WorldIntent(WorldIntentKind.Free, "origin"), []);
+            new WorldIntent(WorldIntentKind.Free, "origin"), [], actorName: draft.Name);
+
+        static void CheckText(string? value, string field, int max)
+        {
+            if (!Fits(value, max))
+                throw new FirstContactException(502, $"Give {field} non-blank text of at most {max} characters.");
+        }
     }
 }

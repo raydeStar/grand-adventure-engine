@@ -2,9 +2,15 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using GAE.Dashboard.Api.Services;
+using GAE.Core.Interfaces;
+using GAE.Core.Models;
 using GAE.Engine.WorldForge;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 
 namespace GAE.Integration.Tests;
 
@@ -37,7 +43,7 @@ public sealed class UnchartedDialogueTests(UnchartedDialogueFixture host) : ICla
         host.Explorer.DialogueSelector = (input, _) => Task.FromResult(ChooseRegisterCode(input));
 
         var unknown = await ReadReplyAsync(player, campaign, before, npc);
-        Assert.Contains("has no answer", unknown.Message);
+        Assert.Contains("“I don't know.”", unknown.Message);
         Assert.DoesNotContain("papergull", unknown.Message);
         await GrantAsync(admin, campaign, "player", "user", granted: true);
         Assert.DoesNotContain("papergull", (await ReadReplyAsync(player, campaign, before, npc)).Message);
@@ -54,10 +60,88 @@ public sealed class UnchartedDialogueTests(UnchartedDialogueFixture host) : ICla
         Assert.Equal(before.Entities.ToArray(), after.Entities.ToArray());
         var journal = await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(player, $"{campaign}/uncharted/journal");
         Assert.DoesNotContain(journal, entry => entry.Event.Contains("papergull", StringComparison.Ordinal));
+        Assert.Contains(journal, entry => entry.Turn?.Message == answer.Message && entry.Command!.Contains("register code"));
+        var bystander = await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(other, $"{campaign}/uncharted/journal");
+        Assert.DoesNotContain(bystander, entry => entry.Turn?.Message.Contains("papergull") == true);
+        Assert.Contains(bystander, entry => entry.Event.Contains(npc.Name) && entry.Command is null && entry.Turn is null);
+        await GrantAsync(admin, campaign, "npc", npc.Id, granted: false);
+        var revoked = await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(player, $"{campaign}/uncharted/journal");
+        Assert.DoesNotContain(revoked, entry => entry.Turn?.Message.Contains("papergull") == true);
+        await GrantAsync(admin, campaign, "npc", npc.Id, granted: true);
+        var restored = await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(player, $"{campaign}/uncharted/journal");
+        Assert.Contains(restored, entry => entry.Turn?.Message == answer.Message);
 
         host.Explorer.DialogueSelector = (_, _) => Task.FromResult(new UnchartedDialogueChoice("invented-detail", "plain"));
         using var rejected = await SendAsync(player, campaign, before, $"Ask {npc.Name} about a secret exit.");
         Assert.Equal(HttpStatusCode.BadGateway, rejected.StatusCode);
+    }
+
+    [Fact]
+    public async Task SpokenAuditAndOpeningConversationGiveThePlayerARealLead()
+    {
+        const string campaign = "spoken-audit";
+        using var admin = host.CreateAdminClient();
+        using var player = host.CreateUserClient();
+        FirstContactPanel.EnableWrites(admin, player);
+        var scene = await PrepareAsync(admin, player, campaign);
+        await FirstContactPanel.ImportAsync(admin, campaign, "bell", "On the current timeline the annual lift audit begins at the next bell.", "public");
+        await FirstContactPanel.PutAsync(admin, $"{campaign}/sources/bell/publish/1");
+        var npc = Assert.Single(scene.Entities, entity => entity.Kind == "npc");
+        host.Explorer.DialogueSelector = (input, _) =>
+        {
+            Assert.Equal(npc.Description, input.SpeakerDescription);
+            var topic = input.Topic.StartsWith("Opening conversation.") ? "inactive" : "annual lift audit";
+            var selected = Assert.Single(input.Details, detail => detail.Text.Contains(topic, StringComparison.OrdinalIgnoreCase));
+            return Task.FromResult(new UnchartedDialogueChoice(selected.Id, "plain"));
+        };
+        using var answer = await SendAsync(player, campaign, scene, $"ask {npc.Name} about the upcoming lift audit");
+        answer.EnsureSuccessStatusCode();
+        Assert.Contains("“The annual lift audit begins at the next bell.”", (await answer.Content.ReadFromJsonAsync<UnchartedResult>())!.Message);
+        using var greeting = await SendAsync(player, campaign, scene, $"talk to {npc.Name}");
+        greeting.EnsureSuccessStatusCode();
+        var reply = (await greeting.Content.ReadFromJsonAsync<UnchartedResult>())!;
+        Assert.Equal("inspect Brass Regulator", reply.RoomAction);
+        using var follow = await SendAsync(player, campaign, scene, reply.RoomAction!);
+        follow.EnsureSuccessStatusCode();
+        Assert.Equal("observed", (await follow.Content.ReadFromJsonAsync<UnchartedResult>())!.Outcome);
+    }
+
+    [Fact]
+    public async Task AFailedConversationRollGivesALocalLeadWithoutWaitingForANarrator()
+    {
+        const string campaign = "quick-refusal";
+        using var admin = host.CreateAdminClient();
+        using var player = host.CreateUserClient();
+        FirstContactPanel.EnableWrites(admin, player);
+        var before = await PrepareAsync(admin, player, campaign);
+        var npc = Assert.Single(before.Entities, entity => entity.Kind == "npc");
+        var dice = new Mock<IProbabilityEngine>();
+        dice.Setup(engine => engine.RollSkillCheck("negotiate", It.IsAny<int>())).Returns((string skill, int modifier) =>
+            new DiceRoll { Purpose = skill, Expression = "1d20", IndividualRolls = [1], Modifier = modifier, Total = 1 + modifier });
+        using var app = host.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<IProbabilityEngine>();
+            services.AddSingleton(dice.Object);
+        }));
+        host.Explorer.DialogueSelector = (_, _) => throw new InvalidOperationException("A refused disclosure needs no model call.");
+        using var actor = app.CreateClient();
+        using var login = await actor.PostAsJsonAsync("/api/dashboard/auth/login", new
+        {
+            username = GaeWebApplicationFactory.DefaultUserUsername, password = GaeWebApplicationFactory.DefaultUserPassword
+        });
+        login.EnsureSuccessStatusCode();
+        FirstContactPanel.EnableWrites(actor);
+        var turn = new UnchartedTurn(Guid.NewGuid(), before.Place.Id, before.Version, $"ask {npc.Name} about the audit");
+        for (var delivery = 0; delivery < 2; delivery++)
+        {
+            using var response = await actor.PostAsJsonAsync(FirstContactPanel.Route($"{campaign}/uncharted/turns"), turn);
+            response.EnsureSuccessStatusCode();
+            var reply = (await response.Content.ReadFromJsonAsync<UnchartedResult>())!;
+            Assert.False(reply.Check!.Success);
+            Assert.Equal(1, Assert.Single(Assert.Single(reply.Rolls!).Dice));
+            Assert.Equal("inspect Brass Regulator", reply.RoomAction);
+        }
+        dice.Verify(engine => engine.RollSkillCheck("negotiate", It.IsAny<int>()), Times.Once);
     }
 
     [Fact]

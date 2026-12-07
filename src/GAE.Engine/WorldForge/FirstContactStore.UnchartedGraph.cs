@@ -298,16 +298,17 @@ public sealed partial class FirstContactStore
             await ArriveUnchartedAsync(c, tx, campaign, actor, snapshot.Current.Place.Id, null, ct);
     }
 
-    private static async Task ArriveUnchartedAsync(NpgsqlConnection c, NpgsqlTransaction tx, string campaign,
+    private static async Task<bool> ArriveUnchartedAsync(NpgsqlConnection c, NpgsqlTransaction tx, string campaign,
         string actor, string place, string? previous, CancellationToken ct)
     {
         await WriteAsync(c, tx, """
             INSERT INTO uc_position(campaign,actor,place,previous) VALUES ($1,$2,$3,NULLIF($4,''))
             ON CONFLICT (campaign,actor) DO UPDATE SET place=excluded.place,previous=excluded.previous
             """, ct, campaign, actor, place, previous ?? "");
-        await WriteAsync(c, tx, """
+        var discovered = await WriteAsync(c, tx, """
             INSERT INTO uc_discovery(campaign,actor,place) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING
             """, ct, campaign, actor, place);
+        return discovered == 1;
     }
 
     private static Task AddWorldEdgeAsync(NpgsqlConnection c, NpgsqlTransaction tx, string campaign, string origin,

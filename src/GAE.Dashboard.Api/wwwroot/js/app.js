@@ -12,6 +12,7 @@
     summary: null,
     health: null,
     session: null,
+    campaignPlay: null,
     loginHints: [],
     registrationOpen: false,
     refreshTimer: null,
@@ -149,6 +150,14 @@
     bind('create-form', 'submit', handleCreateCharacter);
     bind('command-input', 'keydown', handleCommandKeydown);
     bind('command-form', 'submit', handleUserCommand);
+    bind('campaign-origin-mode', 'change', () => state.campaignPlay?.setOriginMode());
+    bind('campaign-origin-form', 'submit', (event) => {
+      event.preventDefault();
+      void state.campaignPlay?.chooseOrigin(false).catch(error => handleError(error, { story: true }));
+    });
+    bind('campaign-origin-accept', 'click', () => {
+      void state.campaignPlay?.chooseOrigin(true).catch(error => handleError(error, { story: true }));
+    });
     bindOptional('btn-adventure-spark', 'click', suggestAdventureSpark);
     bind('admin-command-form', 'submit', handleAdminCommand);
     bindOptional('room-fixture-form', 'submit', handleRoomFixtureMutation);
@@ -194,7 +203,7 @@
 
     document.querySelectorAll('.qcmd').forEach((button) => {
       button.addEventListener('click', () => {
-        if (!state.currentPlayerId) return;
+        if (!state.currentPlayerId && !state.campaignPlay?.canAct) return;
         UI.$('command-input').value = button.dataset.cmd || '';
         void executeUserCommand();
       });
@@ -461,13 +470,14 @@
     UI.$('resume-form').addEventListener('submit', handleResumeCharacter);
 
     document.addEventListener('click', (event) => {
+      if (!state.currentPlayerId && !state.campaignPlay?.canAct) return;
       const exit = event.target.closest('[data-room-exit]');
-      if (exit && state.currentPlayerId) {
+      if (exit) {
         UI.$('command-input').value = `go ${exit.dataset.roomExit}`;
         void executeUserCommand();
       }
       const interactionChip = event.target.closest('[data-interaction-cmd]');
-      if (interactionChip && state.currentPlayerId) {
+      if (interactionChip) {
         UI.$('command-input').value = interactionChip.dataset.interactionCmd;
         void executeUserCommand();
       }
@@ -485,11 +495,11 @@
 
     // Enter the authenticated shell immediately; background data loads can finish after the
     // dashboard is visible instead of keeping the user on the signed-in portal.
-    openDashboard(state.mode);
-    const firstContactLink = UI.$('first-contact-link');
-    void fetch('/api/first-contact/campaigns').then(response => {
-      if (state.session === session) firstContactLink.classList.toggle('hidden', !response.ok);
-    }).catch(() => firstContactLink.classList.add('hidden'));
+    const requestedCampaign = new URLSearchParams(window.location.search).get('campaign');
+    if (!requestedCampaign) openDashboard(state.mode);
+    const campaignAccess = loadCampaignChoices(session, requestedCampaign);
+    if (requestedCampaign) await campaignAccess;
+    if (state.session !== session) return;
 
     try {
       await Promise.all([refreshAll(), refreshCreationOptions()]);
@@ -505,6 +515,48 @@
 
     startRefreshLoop();
     void GameHub.connect();
+  }
+
+  // A campaign is a separate User Flow entry point, with the same identity as First Contact.
+  async function loadCampaignChoices(session, requestedCampaign) {
+    let active = null;
+    try {
+      const { archive, campaigns } = await UserFlowCampaign.available();
+      if (state.session !== session) return;
+      UI.$('first-contact-link').classList.toggle('hidden', !archive);
+      const choices = UI.$('campaign-choices');
+      choices.replaceChildren(...campaigns.map(campaign => {
+        const link = document.createElement('a');
+        link.className = 'btn btn-secondary';
+        link.href = UserFlowCampaign.url(campaign.id);
+        link.textContent = campaign.name;
+        return link;
+      }));
+      choices.classList.toggle('hidden', !campaigns.length);
+      if (!requestedCampaign) return;
+      const selected = campaigns.find(campaign => campaign.id === requestedCampaign);
+      if (!selected) throw new Error('This expedition is unavailable for your account.');
+      active = new UserFlowCampaign(selected);
+      state.campaignPlay = active;
+      await active.refresh(true);
+      if (state.campaignPlay !== active) return;
+      state.currentPlayerId = state.currentRoomId = '';
+      state.currentPlayer = state.currentRoom = null;
+      state.commandHistory = [];
+      state.commandHistoryIndex = -1;
+      openDashboard('user');
+    } catch (error) {
+      if (state.session !== session) return;
+      if (active) {
+        active.close();
+        state.campaignPlay = null;
+      }
+      if (requestedCampaign) {
+        openDashboard(state.mode);
+        if (error.status === 401) await handleError(error);
+        else UI.setResumeMessage(error.message, 'error');
+      }
+    }
   }
 
   async function handleLogin(event) {
@@ -574,6 +626,10 @@
   }
 
   async function forceSignedOut(message, tone = 'error') {
+    state.campaignPlay?.close();
+    state.campaignPlay = null;
+    UI.$('campaign-choices').replaceChildren();
+    UI.$('campaign-choices').classList.add('hidden');
     state.session = null;
     UI.$('first-contact-link').classList.add('hidden');
     state.summary = null;
@@ -650,6 +706,7 @@
     UI.showDashboard(true);
     UI.showPortal(false);
     if (mode === 'user') {
+      if (state.campaignPlay) return;
       if (!state.currentPlayerId) {
         UI.renderNoActivePlayer(true);
         UI.showPlayerSelect(true);
@@ -669,6 +726,10 @@
   // switch personas without modifying either character's persisted game state.
   function openCharacterChooser() {
     if (!ensureAuthenticated()) return;
+    if (state.campaignPlay) {
+      window.location.assign('/');
+      return;
+    }
     state.currentPlayerId = '';
     state.currentRoomId = '';
     state.currentPlayer = null;
@@ -722,7 +783,9 @@
       refreshWorlds()
     ]);
 
-    if (state.currentPlayerId) {
+    if (state.campaignPlay) {
+      if (state.mode === 'user' && !state.campaignPlay.busy) await state.campaignPlay.refresh();
+    } else if (state.currentPlayerId) {
       await refreshCurrentPlayer();
       await refreshStory();
     } else {
@@ -892,6 +955,13 @@
     if (!playerId || !state.session) return;
     if (mode === 'admin' && !state.session.isAdmin) mode = 'user';
 
+    if (state.campaignPlay) {
+      state.campaignPlay.close();
+      state.campaignPlay = null;
+      window.history.replaceState(null, '', '/');
+      UI._cancelStreaming();
+      UI.renderNoActivePlayer(true);
+    }
     state.currentPlayerId = playerId;
     state.currentRoomId = '';
     localStorage.setItem('gae.active.player', playerId);
@@ -1120,10 +1190,11 @@
   async function executeUserCommand() {
     if (!ensureAuthenticated()) return;
 
+    const campaign = state.campaignPlay;
     const input = UI.$('command-input');
     if (UI._commandHeld) return;
     const command = input.value.trim();
-    if (!command || !state.currentPlayerId) return;
+    if (!command || (campaign ? !campaign.canAct : !state.currentPlayerId)) return;
 
     // If text is still streaming, skip it before sending the next command
     UI._cancelStreaming();
@@ -1135,21 +1206,30 @@
     input.value = '';
     input.disabled = true;
     UI.$('command-submit').disabled = true;
+    if (campaign) campaign.busy = true;
 
     // Echo the command and show a living "narrator is writing" indicator so
     // the screen never sits dead while the LLM composes the response.
     UI.beginPendingAction(command);
 
     try {
-      const result = await API.sendCommand(state.currentPlayerId, command);
+      const result = campaign ? await campaign.play(command) : await API.sendCommand(state.currentPlayerId, command);
+      if (campaign?.closed) return;
       if (result.actionId) UI.rememberBoundedId(state.recentActionIds, result.actionId);
       UI.appendStoryEntry(result, result.success ? 'success' : 'failure');
-      await afterCommand(state.currentPlayerId, result);
+      await afterCommand(state.currentPlayerId, result, campaign);
     } catch (error) {
+      if (campaign?.closed) return;
       UI.endPendingAction();
       await handleError(error, { story: true });
     } finally {
-      if (!UI._streamNode && !UI._commandHeld) {
+      if (campaign) {
+        campaign.busy = false;
+        if (!campaign.closed && !UI._streamNode) {
+          campaign.syncControls();
+          if (campaign.canAct) input.focus();
+        }
+      } else if (!UI._streamNode && !UI._commandHeld) {
         input.disabled = false;
         UI.$('command-submit').disabled = false;
         input.focus();
@@ -1986,7 +2066,11 @@
     }
   }
 
-  async function afterCommand(playerId, result) {
+  async function afterCommand(playerId, result, campaign = null) {
+    if (campaign) {
+      await campaign.refresh();
+      return;
+    }
     // Adopt the new mode immediately so the prompt and chips react without waiting for a round trip.
     //
     // The target deliberately is NOT taken from interactionUpdate: that payload carries no target

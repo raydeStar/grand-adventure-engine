@@ -28,23 +28,6 @@ public sealed partial class FirstContactStore
         };
     }
 
-    /// <inheritdoc />
-    public async Task<IReadOnlyList<UnchartedJournalEntry>> JournalAsync(string campaign, string actor, CancellationToken ct)
-    {
-        await using var db = await OpenAsync(ct);
-        var connection = Connection(db);
-        actor = Normalize(actor);
-        await RequireMemberAsync(connection, null, campaign, actor, ct);
-        return await ReadAsync(connection, null, """
-            SELECT e.created,p.shape->>'name',e.summary
-            FROM uc_event e JOIN uc_place p ON (p.campaign,p.id)=(e.campaign,e.place)
-            WHERE e.campaign=$1 AND (p.owner=$2 OR (p.owner='' AND EXISTS (
-                SELECT 1 FROM uc_discovery d WHERE (d.campaign,d.actor,d.place)=(e.campaign,$2,e.place))))
-            ORDER BY e.created DESC,e.id DESC LIMIT 40
-            """, r => new UnchartedJournalEntry(r.GetFieldValue<DateTimeOffset>(0), r.GetString(1), r.GetString(2)),
-            ct, campaign, actor);
-    }
-
     /// <summary>Lists starting rules available for GM review and reads the campaign's current pin.</summary>
     public async Task<UnchartedRulesetSelection> GetRpgRulesetSelectionAsync(string campaign, CancellationToken ct)
     {
@@ -120,13 +103,14 @@ public sealed partial class FirstContactStore
             JsonSerializer.Serialize(snapshot.Templates, Json));
 
     private static async Task<RpgCharacter?> ReadRpgCharacterAsync(GaeDbContext db, NpgsqlConnection c, NpgsqlTransaction? tx,
-        string campaign, string actor, CancellationToken ct)
+        string campaign, string actor, CancellationToken ct, bool track = true)
     {
         var link = await SingleAsync(c, tx, "SELECT player_id,proficiencies FROM uc_character WHERE campaign=$1 AND actor=$2",
             r => new CharacterLink(r.GetString(0), ReadJson<string[]>(r.GetString(1))), ct, campaign, actor);
         if (link is null)
             return null;
-        var player = await db.Players.IgnoreQueryFilters().SingleOrDefaultAsync(row =>
+        var players = db.Players.IgnoreQueryFilters();
+        var player = await (track ? players : players.AsNoTracking()).SingleOrDefaultAsync(row =>
             row.Id == link.Id && row.OwnerId == actor && row.GameMode == GameMode.Uncharted, ct)
             ?? throw Conflict("This campaign character cannot be resolved.");
         var pinned = await ReadRpgRulesAsync(c, tx, campaign, ct) ?? throw Conflict("The character's rules revision is missing.");
@@ -161,10 +145,11 @@ public sealed partial class FirstContactStore
         player.Mp = player.MaxMp = StartingResource(options, "mp", 6, player.GetModifier("int", options.EffectiveBaseline));
         var limits = OriginRules(snapshot);
         var allowed = limits.Items;
-        var starters = origin is null ? allowed.Take(2) : origin.Possessions.Take(2);
+        var allowedTemplates = StartingTemplates(snapshot, player.Level).ToArray();
+        var starters = origin is null ? allowed.Take(2) : origin.Possessions.Select(name => OriginItemName(snapshot, name)).Take(2);
         foreach (var itemName in starters.Where(value => allowed.Contains(value, StringComparer.OrdinalIgnoreCase)))
         {
-            var template = PickItemTemplate(snapshot, itemName);
+            var template = allowedTemplates.FirstOrDefault(item => item.Name.Equals(itemName, StringComparison.OrdinalIgnoreCase));
             if (template is not null && PermittedItem(template, player))
                 player.Inventory.Add(InstantiateItem(template));
         }

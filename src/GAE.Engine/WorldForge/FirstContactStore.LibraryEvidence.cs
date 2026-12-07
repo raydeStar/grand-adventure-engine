@@ -7,7 +7,7 @@ public sealed partial class FirstContactStore
 {
     private sealed record EvidenceQuery(string Query = "", int Limit = 100, bool ForPlay = true, string[]? Names = null,
         bool IncludeConstraints = false, string Source = "", int Skip = 0, string Mode = "lexical", bool SceneScope = false,
-        string[]? Kinds = null, bool PublicOnly = false);
+        string[]? Kinds = null, bool PublicOnly = false, string ClaimId = "");
 
     /// <summary>Searches the editorial archive and allows a chosen ranker to be compared on identical access rules.</summary>
     public async Task<IReadOnlyList<ContactEntry>> LibraryEntriesAsync(string campaign, string actor, bool gm, string query,
@@ -154,6 +154,7 @@ public sealed partial class FirstContactStore
                 + CASE WHEN $7 THEN ts_rank_cd(e.stemmed,q.stemmed) ELSE ts_rank(e.lexical,q.lexical) END AS score
               FROM scoped e CROSS JOIN query q
               WHERE ($8='' OR e.source=$8)
+                AND ($17='' OR concat_ws(':',e.source,e.revision,e.start_offset,e.ordinal)=$17)
                 AND (NOT $9 OR e.kind<>'rule')
                 AND (cardinality($15::text[])=0 OR e.kind=ANY($15))
                 AND (NOT $16 OR e.visibility='public')
@@ -183,7 +184,7 @@ public sealed partial class FirstContactStore
             ORDER BY ($11 AND e.kind='constraint') DESC,e.score DESC,e.authority DESC,e.source,e.revision,e.start_offset,e.ordinal
             """, ReadIndexedClaim, ct, campaign, actor, gm, npc ?? "", terms, Normalize(selection.Query), selection.Mode == "fulltext",
             selection.Source, selection.ForPlay, names, selection.IncludeConstraints, selection.SceneScope,
-            selection.Limit, selection.Skip, selection.Kinds ?? [], selection.PublicOnly);
+            selection.Limit, selection.Skip, selection.Kinds ?? [], selection.PublicOnly, selection.ClaimId);
     }
 
     private static ContactEntry ReadIndexedClaim(NpgsqlDataReader r)

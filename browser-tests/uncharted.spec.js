@@ -47,6 +47,26 @@ test.describe('Uncharted Territory', () => {
     return page.locator('#place').textContent();
   }
 
+  async function previewInUserFlow(page, username) {
+    const result = await page.request.post('/api/dashboard/auth/login', { data: { username, password: secret } });
+    expect(result.ok()).toBeTruthy();
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Department of Downward Mobility', exact: true }).click();
+    await expect(page.locator('#workspace-user')).toBeVisible();
+    await expect(page.locator('#command-input')).toBeDisabled();
+    await page.getByLabel('Starting mode').selectOption('random');
+    const previewed = page.waitForResponse(response => response.url().endsWith('/uncharted/origin/preview'));
+    await page.getByRole('button', { name: 'Preview origin' }).click();
+    const { draft } = await (await previewed).json();
+    for (const possession of draft.possessions) await expect(page.locator('#campaign-origin-draft')).toContainText(possession);
+    await page.getByRole('button', { name: 'Accept and begin' }).click();
+    await expect(page.locator('#command-input')).toBeEnabled({ timeout: 65_000 });
+    await expect(page.locator('#story-log')).toContainText(draft.hook);
+    const sheet = await page.request.get('/api/first-contact/' + campaign + '/uncharted/sheet');
+    expect((await sheet.json()).inventory.map(item => item.name)).toEqual(draft.possessions);
+    return page.locator('#room-name').textContent();
+  }
+
   async function publishSource(page, id, access, text) {
     const source = page.locator('#import');
     await source.getByLabel('Source ID').fill(id);
@@ -96,8 +116,8 @@ test.describe('Uncharted Territory', () => {
       await expect(page.getByLabel('Starting rules')).toHaveValue(/.+/);
       await page.getByRole('button', { name: 'Pin rules for this campaign' }).click();
       await expect(page.locator('#ruleset-preview')).toContainText('Pinned revision');
-      await Promise.all([signIn(first, players[0], secret), signIn(second, players[1], secret)]);
-      const starts = await Promise.all([preview(first, 'random'), preview(second, 'high-chaos')]);
+      await signIn(second, players[1], secret);
+      const starts = await Promise.all([previewInUserFlow(first, players[0]), preview(second, 'high-chaos')]);
       expect(starts[0]).not.toBe(starts[1]);
       if (scripted) {
         await page.getByRole('link', { name: 'First Contact' }).click();
@@ -122,7 +142,20 @@ test.describe('Uncharted Territory', () => {
         expect(saved.request().postDataJSON()).toEqual({ kind: 'npc', subject: npcId, granted: true });
         await expect(page.getByRole('status')).toHaveText('Knowledge access saved.');
       }
-      await Promise.all([send(first, 'go expedition trail'), send(second, 'go expedition trail')]);
+      const trailTurn = first.waitForResponse(reply => reply.url().endsWith('/uncharted/turns') && reply.request().method() === 'POST');
+      await first.locator('#command-input').fill('go expedition trail');
+      await first.locator('#command-submit').click();
+      const trailReceipt = await trailTurn;
+      expect(trailReceipt.ok()).toBeTruthy();
+      const arrival = await trailReceipt.json();
+      await expect(first.locator('#room-name')).toHaveText('Department of Downward Mobility');
+      await first.reload();
+      const restored = first.locator('#story-log .story-entry').filter({ hasText: '> go expedition trail' });
+      await expect(restored).toHaveCount(1);
+      await expect(restored.locator('.story-narration')).toHaveText(arrival.message);
+      await first.goto('/uncharted.html?campaign=' + campaign);
+      await expect(first.locator('#place')).toHaveText('Department of Downward Mobility');
+      await send(second, 'go expedition trail');
       if (roomLeads) {
         const entrance = await first.locator('#place').textContent();
         const hearing = await send(first, 'Listen at the expedition entrance.');

@@ -116,6 +116,8 @@ public sealed class UnchartedTests(UnchartedFixture host, ITestOutputHelper outp
         Assert.True(Assert.Single((await LookAsync(b, campaign)).Entities).Active);
         var samePlace = await Task.WhenAll(PlayAsync(a, campaign, "Follow the locked duct."), PlayAsync(b, campaign, "go locked duct"));
         Assert.Equal(samePlace[0].SceneId, samePlace[1].SceneId);
+        var firstDescription = (await LookAsync(a, campaign)).Place.Description;
+        Assert.All(samePlace, arrival => Assert.Contains(firstDescription, arrival.Message));
 
         using var restarted = host.WithWebHostBuilder(_ => { });
         using var restored = restarted.CreateClient();
@@ -126,6 +128,11 @@ public sealed class UnchartedTests(UnchartedFixture host, ITestOutputHelper outp
         Assert.Equal(samePlace[0].SceneId, (await LookAsync(restored, campaign)).Place.Id);
         Assert.Equal("arrived", (await PlayAsync(restored, campaign, "back")).Outcome);
         Assert.True(Assert.Single((await LookAsync(restored, campaign)).Entities).Active);
+        var revisit = await PlayAsync(restored, campaign, "go locked duct");
+        Assert.DoesNotContain(firstDescription, revisit.Message);
+        var journal = await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(restored, $"{campaign}/uncharted/journal");
+        Assert.Contains(journal, entry => entry.Command == "go locked duct" && entry.Turn?.Message == samePlace[1].Message);
+        Assert.DoesNotContain(journal, entry => entry.Command == "Follow the locked duct.");
         output.WriteLine("2 concurrent discoveries, 1 locked edge, 1 persisted control, stale write denied, same scene and control recovered in a fresh host.");
     }
 
@@ -210,7 +217,8 @@ public sealed class UnchartedTests(UnchartedFixture host, ITestOutputHelper outp
         Assert.Equal("expedition-region", (await LookAsync(a, campaign)).Place.Id);
         Assert.Equal(first.Revision, (await Preview(a, described)).Revision);
         var revision = await Preview(a, new UnchartedOriginRequest(Guid.NewGuid(), 1, "described", "Keep the clerk and change to night shift."));
-        var reroll = await Preview(a, new UnchartedOriginRequest(Guid.NewGuid(), 2, "random", ""));
+        var rerollRequest = new UnchartedOriginRequest(Guid.NewGuid(), 2, "random", "");
+        var reroll = await Preview(a, rerollRequest);
         Assert.Equal(2, revision.Revision);
         Assert.Equal(3, reroll.Revision);
         Assert.NotEqual(revision.Draft.StartingPlace, reroll.Draft.StartingPlace);
@@ -218,8 +226,23 @@ public sealed class UnchartedTests(UnchartedFixture host, ITestOutputHelper outp
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
         var chaos = await Preview(b, new UnchartedOriginRequest(Guid.NewGuid(), 0, "high-chaos", ""));
         Assert.Contains("high-chaos", chaos.Draft.Background);
+        // Reopen a draft as stored by older servers, where the allowance name was displayed verbatim.
+        await using (var services = host.Services.CreateAsyncScope())
+        {
+            var database = services.ServiceProvider.GetRequiredService<GaeDbContext>();
+            const string oldPossessions = """["Potion"]""";
+            await database.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE uc_origin_draft SET draft=jsonb_set(draft,'{{draft,possessions}}',{oldPossessions}::jsonb) WHERE campaign={campaign} AND actor='user' AND revision=3");
+        }
+        var reopened = await FirstContactPanel.GetAsync<UnchartedOriginStatus>(a, $"{campaign}/uncharted/origin");
+        Assert.Equal(reroll.Draft.Possessions, reopened.Origin!.Draft.Possessions);
+        Assert.Equal(reroll.Draft.Possessions, (await Preview(a, rerollRequest)).Draft.Possessions);
         var same = await Task.WhenAll(Accept(a, reroll.Revision), Accept(a, reroll.Revision));
         Assert.Equal(same[0].StartingPlaceId, same[1].StartingPlaceId);
+        var sheet = await FirstContactPanel.GetAsync<UnchartedSheet>(a, $"{campaign}/uncharted/sheet");
+        Assert.NotEmpty(reroll.Draft.Possessions);
+        Assert.Equal(reroll.Draft.Possessions, sheet.Inventory.Select(item => item.Name));
+        Assert.Equal(reroll.Draft.Possessions, same[0].Draft.Possessions);
         var separate = await Accept(b, chaos.Revision);
         Assert.NotEqual(same[0].StartingPlaceId, separate.StartingPlaceId);
         Assert.Equal(same[0].StartingPlaceId, (await LookAsync(a, campaign)).Place.Id);
@@ -239,6 +262,141 @@ public sealed class UnchartedTests(UnchartedFixture host, ITestOutputHelper outp
             using var response = await client.PutAsJsonAsync(Route(campaign, $"origin/{selected}/accept"), new { });
             response.EnsureSuccessStatusCode();
             return (await response.Content.ReadFromJsonAsync<UnchartedOrigin>())!;
+        }
+    }
+
+    [Fact]
+    public async Task OversizedRoomOccupantGetsOneRepairBeforeDiscoveryIsCommitted()
+    {
+        const string campaign = "occupant-repair";
+        using var gm = host.CreateAdminClient();
+        using var player = host.CreateUserClient();
+        FirstContactPanel.EnableWrites(gm, player);
+        await SetupAsync(gm, campaign, "Night Shift", "department-of-downward-mobility.md", "user");
+        var attempts = new List<UnchartedInput>();
+        var alwaysInvalid = false;
+        host.Explorer.ProposalSelector = input =>
+        {
+            attempts.Add(input);
+            var invalid = alwaysInvalid || input.Correction is null;
+            return new UnchartedProposal("location", "Dispatch Room", "A bell taps the wall.", "open", "",
+                [new("npc", "Meter Clerk", invalid ? new string('x', 261) : "An ink-stained clerk.")]);
+        };
+        try
+        {
+            var start = await LookAsync(player, campaign);
+            var request = Turn(start, "go dispatch lane");
+            var reached = await SubmitAsync(player, campaign, request);
+            Assert.Equal("arrived", reached.Outcome);
+            Assert.Equal(2, attempts.Count);
+            Assert.Null(attempts[0].Correction);
+            Assert.Contains("260", attempts[1].Correction);
+            Assert.Equal(reached.Message, (await SubmitAsync(player, campaign, request)).Message);
+            Assert.Equal(2, attempts.Count);
+
+            var before = await LookAsync(player, campaign);
+            alwaysInvalid = true;
+            var invalid = Turn(before, "go east stairwell");
+            using var rejected = await player.PostAsJsonAsync(Route(campaign, "turns"), invalid);
+            Assert.Equal(HttpStatusCode.BadGateway, rejected.StatusCode);
+            Assert.Equal(4, attempts.Count);
+            var after = await LookAsync(player, campaign);
+            Assert.Equal(before.Place.Id, after.Place.Id);
+            Assert.Equal(before.Version, after.Version);
+            Assert.DoesNotContain(after.Passages, edge => edge.Name == "east stairwell");
+            var journal = await FirstContactPanel.GetAsync<UnchartedJournalEntry[]>(player, $"{campaign}/uncharted/journal");
+            Assert.DoesNotContain(journal, entry => entry.ActionId == invalid.ActionId);
+        }
+        finally { host.Explorer.ProposalSelector = null; }
+    }
+
+    [Fact]
+    public async Task AResidentCannotAccidentallyBeTheExplorerInAnOriginOrNewRoom()
+    {
+        const string campaign = "distinct-residents";
+        const string name = "Wren Juno";
+        using var gm = host.CreateAdminClient();
+        using var player = host.CreateUserClient();
+        FirstContactPanel.EnableWrites(gm, player);
+        await SetupAsync(gm, campaign, "Harbor Night", "soundings-of-arum.md", "user");
+        host.Explorer.OriginSelector = input => new UnchartedOriginDraft(name, "A night surveyor.", "Cold Beacon",
+            "The bell rings early.", "Talk to the watch.", [], [],
+            [new("npc", input.Correction is null ? name : "Tern", "A sleepy watch officer.")]);
+        host.Explorer.ProposalSelector = input =>
+        {
+            var npc = input.Correction is null ? name : "Gull Grey";
+            if (input.Correction is not null)
+                Assert.Equal(name, Assert.Single(input.PreviousProposal!.Entities).Name);
+            return new UnchartedProposal("location", "Lens Room", "An oil lamp warms the glass.", "open", "",
+                [new("npc", npc, "A keeper polishing glass.")]);
+        };
+        try
+        {
+            var preview = await FirstContactPanel.PostAsync<UnchartedOrigin>(player, $"{campaign}/uncharted/origin/preview",
+                new UnchartedOriginRequest(Guid.NewGuid(), 0, "high-chaos", ""));
+            Assert.Equal("Tern", Assert.Single(preview.Draft.Entities).Name);
+            await FirstContactPanel.PutAsync(player, $"{campaign}/uncharted/origin/1/accept");
+            await PlayAsync(player, campaign, "go expedition trail");
+            Assert.Equal("arrived", (await PlayAsync(player, campaign, "go lightkeeper's stair")).Outcome);
+            var scene = await LookAsync(player, campaign);
+            Assert.Equal("Gull Grey", Assert.Single(scene.Entities).Name);
+            var sheet = await FirstContactPanel.GetAsync<UnchartedSheet>(player, $"{campaign}/uncharted/sheet");
+            Assert.Equal(name, sheet.Name);
+        }
+        finally
+        {
+            host.Explorer.OriginSelector = null;
+            host.Explorer.ProposalSelector = null;
+        }
+    }
+
+    [Fact]
+    public async Task InvalidHighChaosDraftGetsOneRepairBeforeAnythingIsSaved()
+    {
+        const string campaign = "origin-repair";
+        using var gm = host.CreateAdminClient();
+        using var player = host.CreateUserClient();
+        FirstContactPanel.EnableWrites(gm, player);
+        await SetupAsync(gm, campaign, "Origin Repair", "department-of-downward-mobility.md", "user");
+        var inputs = new List<UnchartedOriginInput>();
+        var repairSucceeds = true;
+        host.Explorer.OriginSelector = input =>
+        {
+            inputs.Add(input);
+            var hook = repairSucceeds && input.Correction is not null
+                ? "The audit bell asks you to report to the lift."
+                : new string('x', 181);
+            return new UnchartedOriginDraft("Lift Clerk", "A clerk on the wrong shift.", "Audit landing",
+                "The lift waits between floors.", hook, ["Invincible sword"], [], []);
+        };
+        try
+        {
+            var request = new UnchartedOriginRequest(Guid.NewGuid(), 0, "high-chaos", "");
+            var preview = await FirstContactPanel.PostAsync<UnchartedOrigin>(player, $"{campaign}/uncharted/origin/preview", request);
+            Assert.Equal(1, preview.Revision);
+            Assert.False(preview.Accepted);
+            Assert.Empty(preview.Draft.Possessions);
+            Assert.Contains("Invincible sword", preview.DeclinedBenefits);
+            Assert.Collection(inputs, first => Assert.Null(first.Correction), second =>
+            {
+                Assert.Equal("Give hook non-blank text of at most 180 characters.", second.Correction);
+                Assert.Equal(inputs[0], second with { Correction = null });
+            });
+
+            repairSucceeds = false;
+            using var rejected = await player.PostAsJsonAsync(Route(campaign, "origin/preview"),
+                request with { RequestId = Guid.NewGuid(), ExpectedRevision = 1 });
+            Assert.Equal(HttpStatusCode.BadGateway, rejected.StatusCode);
+            Assert.Equal(4, inputs.Count);
+            var status = await FirstContactPanel.GetAsync<UnchartedOriginStatus>(player, $"{campaign}/uncharted/origin");
+            Assert.True(status.CanPreview);
+            Assert.Equal(preview.Revision, status.Origin?.Revision);
+            Assert.Equal(preview.Draft.Hook, status.Origin?.Draft.Hook);
+            Assert.Equal("expedition-region", (await LookAsync(player, campaign)).Place.Id);
+        }
+        finally
+        {
+            host.Explorer.OriginSelector = null;
         }
     }
 
@@ -519,7 +677,8 @@ internal sealed class ScriptedUnchartedModel : IUnchartedModel, IFirstContactMod
             "The rule of the Department is doors require local permission.", false),
         new("constraint", "Soundings of Arum", "rule", "water never runs uphill",
             "The rule of Soundings of Arum is water never runs uphill.", false),
-        new("fact", "Arum", "register code", "papergull", "The register code of Arum is papergull.", false)
+        new("fact", "Arum", "register code", "papergull", "The register code of Arum is papergull.", false),
+        new("event", "annual lift audit", "event", "begins at the next bell", "On the current timeline the annual lift audit begins at the next bell.", false)
     ];
     private TaskCompletionSource? _race;
     private int _contenders;
@@ -527,6 +686,7 @@ internal sealed class ScriptedUnchartedModel : IUnchartedModel, IFirstContactMod
     internal int Requests => Volatile.Read(ref _requests);
     internal UnchartedInput? LastInput { get; private set; }
     internal Func<UnchartedDialogueInput, CancellationToken, Task<UnchartedDialogueChoice>>? DialogueSelector { get; set; }
+    internal Func<UnchartedOriginInput, UnchartedOriginDraft>? OriginSelector { get; set; }
     internal Func<UnchartedInput, UnchartedProposal>? ProposalSelector { get; set; }
     internal Func<UnchartedInput, CancellationToken, Task>? BeforeProposalAsync { get; set; }
     public string CompilerVersion => "scripted-uncharted/1";
@@ -555,7 +715,7 @@ internal sealed class ScriptedUnchartedModel : IUnchartedModel, IFirstContactMod
         => throw new InvalidOperationException("These journeys require no legacy scene proposals.");
 
     public Task<UnchartedOriginDraft> ProposeOriginAsync(UnchartedOriginInput input, CancellationToken ct)
-        => Task.FromResult(new UnchartedOriginDraft("Survey Clerk", $"A {input.Mode} starting circumstance.",
+        => Task.FromResult(OriginSelector?.Invoke(input) ?? new UnchartedOriginDraft("Survey Clerk", $"A {input.Mode} starting circumstance.",
             "Clerk’s desk " + input.Variation[..8], input.Description.Length > 0 ? input.Description : "A clerk starts work.",
             "The expedition trail leads to the night shift.", ["Invincible sword", "Potion"], ["999 strength", "persuasion"],
             [new("npc", "Docket Porter", "An overworked keeper of unused stamps.")]));
