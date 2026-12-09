@@ -6,30 +6,21 @@ Everything you need to run Grand Adventure Engine on your own machine or server.
 
 ## Prerequisites
 
-| Tool | Version | Purpose |
-|------|---------|---------|
-| [.NET 10 SDK](https://dotnet.microsoft.com/download) | 10.0+ | Builds and runs the game engine |
-| [Docker Desktop](https://www.docker.com/products/docker-desktop/) | 24+ | Runs the app container and PostgreSQL |
-| [LM Studio](https://lmstudio.ai/) | Latest | Runs the AI narrator locally (free, private) |
-| [Node.js](https://nodejs.org/) | 20+ | Only needed if you want to run browser tests |
+For the Windows Docker walkthrough, install Git and [Docker Desktop](https://www.docker.com/products/docker-desktop/) with Compose. Use PowerShell from the checked-out repository. Docker builds the app and runs PostgreSQL.
 
-Optional:
+- **Browser play:** the game has built-in narration if a model is offline. Connect [LM Studio](https://lmstudio.ai/) or Ollama for AI narration. Section 2 covers the choices.
+- **Source builds:** install the [.NET 10 SDK](https://dotnet.microsoft.com/download). Node.js 20+ is needed for the browser tests.
+- **Discord play:** create a Discord bot only when you want to add your server. You can start in the browser.
 
-| Tool | Purpose |
-|------|---------|
-| [Discord Developer Account](https://discord.com/developers/applications) | Required only if you want the Discord bot |
-| [Git](https://git-scm.com/) | Clone the repository |
+## 1. Clone the repository
 
----
-
-## 1. Clone the Repository
-
-```bash
-git clone https://github.com/your-org/GrandAdventureEngine.git
-cd GrandAdventureEngine
+```powershell
+git clone https://github.com/raydeStar/grand-adventure-engine.git
+cd grand-adventure-engine
+Copy-Item .env.example .env
 ```
 
----
+Open `.env` and choose three distinct secrets for the player, admin and database before starting the stack. Leave the Discord settings empty for browser play.
 
 ## 2. Set Up LM Studio
 
@@ -116,8 +107,8 @@ LM_STUDIO_CONTEXT_LENGTH=
 LM_STUDIO_THINK=
 
 # ── Discord Bot (optional — skip if dashboard-only) ──
-DISCORD_TOKEN=your_discord_bot_token_here
-DISCORD_CHANNEL_ID=your_channel_id_here
+DISCORD_TOKEN=
+DISCORD_CHANNEL_ID=
 
 # ── Dashboard Credentials (required for the Production Docker stack) ──
 GAE_DASHBOARD_USER_USERNAME=user
@@ -158,7 +149,7 @@ This script:
 
 ### Verify It's Running
 
-Open your browser to **http://localhost:8181** (or the URL printed by the script).
+Open the dashboard URL printed by the script (normally **http://localhost:8181**). Sign in as the player, create or resume a character, then type `look` to see the room and its exits. The [player guide](player-guide.md) covers your next move.
 
 | Login | Default username | Password |
 |-------|------------------|----------|

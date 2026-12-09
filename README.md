@@ -6,6 +6,8 @@
 
 ![Grand Adventure Engine — self-hosted, rules-first, local-LLM-ready text adventure RPG](docs/images/social-preview.png)
 
+[Start a browser game with Docker](docs/setup-guide.md) · [Player guide](docs/player-guide.md)
+
 ## What makes it different
 
 Most AI storytelling apps are improv: the AI makes everything up as it goes, and nothing really counts. Grand Adventure Engine is a **game**. Your character has real stats, real inventory, and real quests. Combat is decided by dice rolls, not vibes. Shopkeepers remember if you were rude. The AI's job is to tell the story beautifully — the engine's job is to make it true.
@@ -26,7 +28,13 @@ A curious player can reasonably spend **3–6 hours** following quest chains, ex
 
 ## Screens
 
+[![A turn in the green player terminal](docs/images/first-turn.png)](docs/images/gameplay.png)
+
+<details><summary>Full player console</summary>
+
 ![Playing Grand Adventure Engine: the story log shows narrated actions with dice rolls, an ASCII room map, and glowing HP/MP/XP gauges](docs/images/gameplay.png)
+
+</details>
 
 | The player console | The amber theme |
 | --- | --- |
@@ -60,15 +68,15 @@ Browsers without WebMCP continue to use the normal dashboard. See the [challenge
 
 ## Run it yourself
 
-You'll need [Docker Desktop](https://www.docker.com/products/docker-desktop/) and a local AI backend such as [LM Studio](https://lmstudio.ai/) or [Ollama](https://ollama.com/). The [.NET 10 SDK](https://dotnet.microsoft.com/download) is only required for source builds. A Discord bot token is optional—only needed for Discord play.
+Clone the repository with Git and run the commands below from its root. You'll need [Docker Desktop](https://www.docker.com/products/docker-desktop/) for the stack. Connect [LM Studio](https://lmstudio.ai/) or [Ollama](https://ollama.com/) for AI narration, or start with the built-in narrator. The [.NET 10 SDK](https://dotnet.microsoft.com/download) is only required for source builds. A Discord bot token is optional—only needed for Discord play.
 
 ```powershell
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 notepad .env   # set unique dashboard + database passwords and your AI backend
 powershell -ExecutionPolicy Bypass -File .\scripts\reset-docker-stack.ps1
 ```
 
-Then open the dashboard at `http://localhost:8181` and sign in with the credentials you placed in `.env`. The Production stack refuses blank, short, shared, or published demo dashboard passwords before it stops any running containers.
+Then open the dashboard URL printed by the script (usually `http://localhost:8181`). Sign in as the player, create or resume a character, and type `look`. The Production stack refuses blank, short, shared, or published demo dashboard passwords before it stops any running containers.
 
 The full walkthrough, including Discord setup and AI backend configuration, is in the **[Self-Hosting Setup Guide](docs/setup-guide.md)**.
 
@@ -114,3 +122,5 @@ Browser tests expect a running app; prefer the `:safe` Playwright scripts when u
 ## License
 
 Licensed under the Apache License 2.0. See [LICENSE](LICENSE) for details.
+
+[From Emberworks](https://github.com/raydeStar)
